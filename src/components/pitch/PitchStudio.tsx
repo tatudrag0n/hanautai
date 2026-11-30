@@ -65,6 +65,7 @@ interface PitchStudioProps {
   onSetProjectBpm: (bpm: number) => void;
   onGenerateHarmony: (semitones: number) => void;
   onStartRecord: () => void;
+  simple?: boolean;
 }
 
 export const PitchStudio: React.FC<PitchStudioProps> = ({
@@ -87,11 +88,12 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
   onSetProjectBpm,
   onGenerateHarmony,
   onStartRecord,
+  simple = false,
 }) => {
   const [tool, setTool] = useState<PitchTool>("move");
   const isMobile = useIsMobile();
   const [moreOpen, setMoreOpen] = useState(false);
-  const showMore = !isMobile || moreOpen;
+  const showMore = simple || !isMobile || moreOpen;
   const refFileInputRef = useRef<HTMLInputElement>(null);
   const [detectedBpm, setDetectedBpm] = useState<number | null>(null);
   useEffect(() => {
@@ -209,6 +211,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
           >
             このクリップをピッチ解析する
           </button>
+          {!simple && (
           <button
             type="button"
             className="mini-btn"
@@ -217,6 +220,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
           >
             テンポ解析
           </button>
+          )}
           {detectedBpm !== null && Math.abs(detectedBpm - bpm) >= 0.5 && (
             <>
               <button
@@ -292,7 +296,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
 
           <div className="pitch-knobs-row">
             <RotaryKnob
-              label="補正強度"
+              label="補正の強さ"
               value={Math.round(pitch.correction * 100)}
               min={0}
               max={100}
@@ -303,8 +307,9 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
               format={(v) => `${Math.round(v)}%`}
               onChange={(v) => onUpdatePitch({ correction: v / 100 })}
             />
-            <RotaryKnob
-              label="追従速度"
+            {!simple && (
+<RotaryKnob
+              label="補正の速さ"
               value={pitch.retuneSpeedMs}
               min={0}
               max={220}
@@ -315,7 +320,9 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
               format={(v) => (v === 0 ? "0ms(ケロ)" : `${Math.round(v)}ms`)}
               onChange={(v) => onUpdatePitch({ retuneSpeedMs: v })}
             />
-            <RotaryKnob
+            )}
+            {!simple && (
+<RotaryKnob
               label="揺れ抑制"
               value={Math.round(pitch.vibratoCut * 100)}
               min={-50}
@@ -328,7 +335,9 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
               format={(v) => `${v > 0 ? "+" : ""}${Math.round(v)}%`}
               onChange={(v) => onUpdatePitch({ vibratoCut: v / 100 })}
             />
-            <RotaryKnob
+            )}
+            {!simple && (
+<RotaryKnob
               label="声質/フォルマント"
               value={pitch.formantShift}
               min={-12}
@@ -341,10 +350,12 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
               format={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}st`}
               onChange={(v) => onUpdatePitch({ formantShift: v })}
             />
+            )}
           </div>
         </div>
 
         {/* Mobile: key & preset items collapse behind one toggle */}
+        {!simple && (
         <button
           type="button"
           className="tool-chip pitch-more-toggle"
@@ -353,10 +364,12 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
         >
           キー・プリセット {moreOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </button>
+        )}
 
         {showMore && (
         <>
         {/* Key & Scale Bar */}
+        {!simple && (
         <div className="pitch-section key-section">
           <div className="key-selectors">
             <label className="compact-select">
@@ -431,6 +444,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
             })}
           </div>
         </div>
+        )}
 
         {/* Presets & Harmony Helper */}
         <div className="pitch-section presets-section">
@@ -469,7 +483,13 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
         </>
         )}
       </div>
+      {simple && (
+        <p className="simple-hint">
+          プリセットを選ぶだけでOKです。ノートを1つずつ直したり、キーやテンポを細かく調整したいときは「詳細モード」に切り替えてください。
+        </p>
+      )}
       {/* Tool Strip & Selected Note Inspector */}
+      {!simple && (
       <div className="pitch-toolbar">
         <div className="tool-group">
           <button
@@ -640,6 +660,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* Melodyne-Style Pitch Canvas */}
       <PitchEditorCanvas

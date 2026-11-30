@@ -16,6 +16,7 @@ interface MixerConsoleProps {
   onOpenPitch: (trackId: string) => void;
   onOpenFxModule: (trackId: string, mod: ActiveFxFocus) => void;
   onUpdateMaster: (patch: Partial<MasterSettings>) => void;
+  simple?: boolean;
 }
 
 export const MixerConsole: React.FC<MixerConsoleProps> = ({
@@ -29,6 +30,7 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
   onOpenPitch,
   onOpenFxModule,
   onUpdateMaster,
+  simple = false,
 }) => {
   return (
     <div className="mixer-console">
@@ -44,6 +46,7 @@ export const MixerConsole: React.FC<MixerConsoleProps> = ({
             onDelete={() => onDeleteTrack(track.id)}
             onOpenPitch={() => onOpenPitch(track.id)}
             onOpenFxModule={(mod) => onOpenFxModule(track.id, mod)}
+            simple={simple}
           />
         ))}
 

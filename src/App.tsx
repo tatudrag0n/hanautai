@@ -15,6 +15,7 @@ import { CHANNEL_FX_PRESETS } from "./audio/presets";
 import { EffectsRackView } from "./components/effects/EffectsRackView";
 import { MixerConsole } from "./components/mixer/MixerConsole";
 import { ShortcutsModal } from "./components/modals/ShortcutsModal";
+import { CreditsModal } from "./components/modals/CreditsModal";
 import { PitchStudio } from "./components/pitch/PitchStudio";
 import { TimelineView } from "./components/timeline/TimelineView";
 import { TopBar } from "./components/transport/TopBar";
@@ -42,6 +43,25 @@ export const App: React.FC = () => {
   }, [theme]);
 
   const [showHelp, setShowHelp] = useState(false);
+  const [showCredits, setShowCredits] = useState(false);
+  const [uiMode, setUiMode] = useState<"simple" | "pro">(() => {
+    try {
+      return localStorage.getItem("hanautai-ui-mode") === "pro" ? "pro" : "simple";
+    } catch {
+      return "simple";
+    }
+  });
+  const simple = uiMode === "simple";
+  useEffect(() => {
+    try {
+      localStorage.setItem("hanautai-ui-mode", uiMode);
+    } catch {
+      /* ignore */
+    }
+    if (uiMode === "simple") {
+      setTopTab((t) => (t === "pitch" ? t : "pitch"));
+    }
+  }, [uiMode]);
   const [consoleHeight, setConsoleHeight] = useState(326);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const dragCounterRef = useRef(0);
@@ -270,6 +290,7 @@ export const App: React.FC = () => {
         onResetDemo={resetDemoProject}
         onNewEmpty={resetEmptyProject}
         onOpenHelp={() => setShowHelp(true)}
+        onOpenCredits={() => setShowCredits(true)}
       />
 
       {/* Workspace Mode & Active Track Bar */}
@@ -289,6 +310,7 @@ export const App: React.FC = () => {
               <span className="tab-live-dot" title="このトラックのピッチ補正が有効" />
             )}
           </button>
+          {!simple && (
           <button
             type="button"
             className={`nav-tab ${topTab === "effects" && !consoleExpanded ? "active" : ""}`}
@@ -300,6 +322,8 @@ export const App: React.FC = () => {
             <Sliders size={14} />
             <span>エフェクト</span>
           </button>
+          )}
+          {!simple && (
           <button
             type="button"
             className={`nav-tab ${topTab === "timeline" && !consoleExpanded ? "active" : ""}`}
@@ -311,6 +335,7 @@ export const App: React.FC = () => {
             <AlignLeft size={14} />
             <span>タイムライン</span>
           </button>
+          )}
         </div>
 
         {/* Compact Active Track Switcher (Never Overflows) */}
@@ -351,6 +376,24 @@ export const App: React.FC = () => {
         </div>
 
         <div className="nav-right">
+          <div className="mode-toggle" role="group" aria-label="表示モード">
+            <button
+              type="button"
+              className={simple ? "active" : ""}
+              onClick={() => setUiMode("simple")}
+              title="主要な操作だけを表示します"
+            >
+              かんたん
+            </button>
+            <button
+              type="button"
+              className={!simple ? "active" : ""}
+              onClick={() => setUiMode("pro")}
+              title="全機能を表示します"
+            >
+              詳細
+            </button>
+          </div>
           <button
             type="button"
             className="auto-mix-btn"
@@ -380,6 +423,51 @@ export const App: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Step guide (simple mode): where am I, what is next */}
+      {simple && (
+        <div className="step-bar">
+          <div className="steps">
+            <span className="step done">1. 音を入れる</span>
+            <span className="step-sep">→</span>
+            <span className={`step ${!consoleExpanded ? "current" : "done"}`}>2. 整える</span>
+            <span className="step-sep">→</span>
+            <button
+              type="button"
+              className={`step step-btn ${consoleExpanded ? "current" : ""}`}
+              onClick={() => setConsoleExpanded(true)}
+              title="ミキサーを大きく開いて仕上げます"
+            >
+              3. 仕上げる
+            </button>
+          </div>
+          <p className="next-hint">
+            {selectedTrack && (selectedTrack.role === "vocal" || selectedTrack.role === "harmony") && !selectedTrack.pitch.enabled ? (
+              <>
+                次はこれ: 「{selectedTrack.name}」のピッチ補正をONにしよう
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() =>
+                    updateTrackPitch(selectedTrack.id, { enabled: true, bypass: false }, { recordHistory: true })
+                  }
+                >
+                  補正をONにする
+                </button>
+              </>
+            ) : consoleExpanded ? (
+              <>仕上げ: 音量バランスを整えたら、メニューの「WAV書き出し」で完成です</>
+            ) : (
+              <>
+                迷ったら「おまかせMIX」で全体を自動で整えられます
+                <button type="button" className="mini-btn" onClick={autoMix}>
+                  おまかせMIXを実行
+                </button>
+              </>
+            )}
+          </p>
+        </div>
+      )}
 
       {/* Main Split Workspace */}
       <main className="studio-main">
@@ -424,6 +512,7 @@ export const App: React.FC = () => {
                   duplicateHarmonyTrack(selectedTrack.id, semi)
                 }
                 onStartRecord={() => void toggleRecord()}
+                simple={simple}
               />
             )}
 
@@ -534,6 +623,7 @@ export const App: React.FC = () => {
               setTopTab("effects");
             }}
             onUpdateMaster={(patch) => updateMaster(patch)}
+            simple={simple}
           />
         </section>
       </main>
@@ -551,6 +641,7 @@ export const App: React.FC = () => {
           <Activity size={20} />
           <span>ピッチ</span>
         </button>
+        {!simple && (
         <button
           type="button"
           className={`mobile-nav-btn ${!consoleExpanded && topTab === "effects" ? "active" : ""}`}
@@ -562,6 +653,8 @@ export const App: React.FC = () => {
           <Sliders size={20} />
           <span>エフェクト</span>
         </button>
+        )}
+        {!simple && (
         <button
           type="button"
           className={`mobile-nav-btn ${!consoleExpanded && topTab === "timeline" ? "active" : ""}`}
@@ -573,6 +666,7 @@ export const App: React.FC = () => {
           <AlignLeft size={20} />
           <span>タイムライン</span>
         </button>
+        )}
         <button
           type="button"
           className={`mobile-nav-btn ${consoleExpanded ? "active" : ""}`}
@@ -580,6 +674,15 @@ export const App: React.FC = () => {
         >
           <Volume2 size={20} />
           <span>ミキサー</span>
+        </button>
+        <button
+          type="button"
+          className="mobile-nav-btn"
+          onClick={() => setUiMode(simple ? "pro" : "simple")}
+          title={simple ? "全機能を表示する詳細モードへ" : "かんたんモードへ戻る"}
+        >
+          <Sliders size={20} />
+          <span>{simple ? "詳細モード" : "かんたん"}</span>
         </button>
       </nav>
 
@@ -594,6 +697,7 @@ export const App: React.FC = () => {
       )}
 
       {showHelp && <ShortcutsModal onClose={() => setShowHelp(false)} />}
+      {showCredits && <CreditsModal onClose={() => setShowCredits(false)} />}
     </div>
   );
 };

@@ -15,6 +15,7 @@ interface ChannelStripProps {
   onDelete: () => void;
   onOpenPitch: () => void;
   onOpenFxModule: (mod: ActiveFxFocus) => void;
+  simple?: boolean;
 }
 
 const FX_SHORT: Record<FxModuleId, { label: string; color: string }> = {
@@ -33,6 +34,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
   onDelete,
   onOpenPitch,
   onOpenFxModule,
+  simple = false,
 }) => {
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(track.name);
@@ -114,6 +116,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
       </button>
 
       {/* Insert FX Pills (click to edit, right-click/Alt+click to toggle) */}
+      {!simple && (
       <div className="strip-fx-pills" onClick={(e) => e.stopPropagation()}>
         {track.fx.order.map((id) => {
           const meta = FX_SHORT[id];
@@ -165,7 +168,10 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
         })}
       </div>
 
+      )}
+
       {/* Sends A/B */}
+      {!simple && (
       <div className="strip-sends-row" onClick={(e) => e.stopPropagation()}>
         <RotaryKnob
           label="REV"
@@ -192,6 +198,7 @@ export const ChannelStrip: React.FC<ChannelStripProps> = ({
           onChange={(v) => onUpdateTrack((t) => ({ ...t, sendDelay: v / 100 }))}
         />
       </div>
+      )}
 
       {/* Trim + Phase + Pan Compact Row */}
       <div className="strip-trim-row" onClick={(e) => e.stopPropagation()}>

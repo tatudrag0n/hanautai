@@ -6,7 +6,7 @@ import {
   FilePlus2,
   FolderOpen,
   Headphones,
-  HelpCircle,
+  HelpCircle, Info,
   Menu,
   Mic,
   Moon,
@@ -61,6 +61,7 @@ interface TopBarProps {
   onResetDemo: () => void;
   onNewEmpty: () => void;
   onOpenHelp: () => void;
+  onOpenCredits: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -97,6 +98,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onResetDemo,
   onNewEmpty,
   onOpenHelp,
+  onOpenCredits,
 }) => {
   const timeRef = useRef<HTMLSpanElement>(null);
   const barRef = useRef<HTMLSpanElement>(null);
@@ -436,6 +438,15 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }}
               >
                 <HelpCircle size={13} /> 操作ガイド & ショートカット
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  onOpenCredits();
+                }}
+              >
+                <Info size={13} /> クレジット・OSS
               </button>
             </div>
           )}
