@@ -345,78 +345,98 @@ export function createDemoStems(sampleRate = 44100): {
   stems: DemoStemData[];
 } {
   const bpm = 120;
-  const totalBeats = 16; // 4 bars @ 120 BPM = 8.0 seconds crisp musical loop
+  const totalBeats = 32; // 8 bars @ 120 BPM = 16.0 seconds
   const duration = (totalBeats * 60) / bpm;
 
-  // Expressive J-Pop / City-Pop melody in C Major (with realistic singing pitch nuances!)
+  // Beethoven — Symphony No. 9, 4th movement "Ode to Joy" (public domain),
+  // first full statement of the theme in C major, bars 1-8.
+  // A few notes carry deliberate pitch imperfections so the pitch-correction
+  // demo has something to fix.
   const leadNotes: VocalNoteSpec[] = [
-    // Bar 1 (Fmaj7): C4 - E4 - G4 - C5
-    { startBeat: 0.0, durBeat: 0.9, midi: 60, vowel: "a", detuneCents: -8, scoopCents: -40 },
-    { startBeat: 1.0, durBeat: 0.9, midi: 64, vowel: "o", detuneCents: +18, scoopCents: -30 },
-    { startBeat: 2.0, durBeat: 0.9, midi: 67, vowel: "e", detuneCents: -34, scoopCents: -50 }, // noticeable flat note for pitch demo!
-    { startBeat: 3.0, durBeat: 0.85, midi: 72, vowel: "a", detuneCents: +14, vibratoDepth: 0.35 },
-
-    // Bar 2 (G6): B4 - A4 - G4 - D4
-    { startBeat: 4.0, durBeat: 1.4, midi: 71, vowel: "e", detuneCents: +32, scoopCents: -25 }, // slightly sharp!
-    { startBeat: 5.5, durBeat: 0.45, midi: 69, vowel: "a", detuneCents: -10 },
-    { startBeat: 6.0, durBeat: 1.8, midi: 67, vowel: "o", detuneCents: -28, vibratoDepth: 0.42 },
-
-    // Bar 3 (Em7 -> Am7): E4 - G4 - A4 - C5 - F4
-    { startBeat: 8.0, durBeat: 0.7, midi: 64, vowel: "i", detuneCents: -12 },
-    { startBeat: 8.75, durBeat: 0.7, midi: 67, vowel: "e", detuneCents: +24 },
-    { startBeat: 9.5, durBeat: 0.9, midi: 69, vowel: "a", detuneCents: -36, scoopCents: -55 }, // flat scoop
-    { startBeat: 10.5, durBeat: 0.7, midi: 72, vowel: "o", detuneCents: +12 },
-    { startBeat: 11.25, durBeat: 0.7, midi: 65, vowel: "a", detuneCents: -18 }, // F4 passing tone
-
-    // Bar 4 (Dm7 -> G7 -> C): E4 - D4 - C5
-    { startBeat: 12.0, durBeat: 0.95, midi: 64, vowel: "a", detuneCents: +26 },
-    { startBeat: 13.0, durBeat: 0.95, midi: 62, vowel: "o", detuneCents: -22 },
-    { startBeat: 14.0, durBeat: 1.8, midi: 60, vowel: "a", detuneCents: -6, vibratoDepth: 0.45 }, // resolves to C4!
+    // Bar 1: E4 E4 F4 G4
+    { startBeat: 0.0, durBeat: 0.95, midi: 64, vowel: "a", detuneCents: -8, scoopCents: -40 },
+    { startBeat: 1.0, durBeat: 0.95, midi: 64, vowel: "a", detuneCents: +10, scoopCents: -30 },
+    { startBeat: 2.0, durBeat: 0.95, midi: 65, vowel: "e", detuneCents: -34, scoopCents: -50 }, // noticeable flat note for pitch demo!
+    { startBeat: 3.0, durBeat: 0.95, midi: 67, vowel: "a", detuneCents: +14, vibratoDepth: 0.35 },
+    // Bar 2: G4 F4 E4 D4
+    { startBeat: 4.0, durBeat: 0.95, midi: 67, vowel: "a", detuneCents: +6 },
+    { startBeat: 5.0, durBeat: 0.95, midi: 65, vowel: "o", detuneCents: -12 },
+    { startBeat: 6.0, durBeat: 0.95, midi: 64, vowel: "e", detuneCents: +18 },
+    { startBeat: 7.0, durBeat: 0.95, midi: 62, vowel: "a", detuneCents: -10 },
+    // Bar 3: C4 C4 D4 E4
+    { startBeat: 8.0, durBeat: 0.95, midi: 60, vowel: "a", detuneCents: -6 },
+    { startBeat: 9.0, durBeat: 0.95, midi: 60, vowel: "o", detuneCents: +8 },
+    { startBeat: 10.0, durBeat: 0.95, midi: 62, vowel: "e", detuneCents: +22 },
+    { startBeat: 11.0, durBeat: 0.95, midi: 64, vowel: "a", detuneCents: -12 },
+    // Bar 4: E4 (dotted) D4 D4 (half)
+    { startBeat: 12.0, durBeat: 1.4, midi: 64, vowel: "a", detuneCents: -14, vibratoDepth: 0.38 },
+    { startBeat: 13.5, durBeat: 0.45, midi: 62, vowel: "o", detuneCents: -8 },
+    { startBeat: 14.0, durBeat: 1.9, midi: 62, vowel: "a", detuneCents: -18, vibratoDepth: 0.45 },
+    // Bar 5: E4 E4 F4 G4
+    { startBeat: 16.0, durBeat: 0.95, midi: 64, vowel: "a", detuneCents: -6, scoopCents: -35 },
+    { startBeat: 17.0, durBeat: 0.95, midi: 64, vowel: "a", detuneCents: +8 },
+    { startBeat: 18.0, durBeat: 0.95, midi: 65, vowel: "e", detuneCents: -20 },
+    { startBeat: 19.0, durBeat: 0.95, midi: 67, vowel: "a", detuneCents: +10, vibratoDepth: 0.35 },
+    // Bar 6: G4 F4 E4 D4
+    { startBeat: 20.0, durBeat: 0.95, midi: 67, vowel: "a", detuneCents: +4 },
+    { startBeat: 21.0, durBeat: 0.95, midi: 65, vowel: "o", detuneCents: -8 },
+    { startBeat: 22.0, durBeat: 0.95, midi: 64, vowel: "e", detuneCents: +26 }, // slightly sharp!
+    { startBeat: 23.0, durBeat: 0.95, midi: 62, vowel: "a", detuneCents: -12 },
+    // Bar 7: C4 C4 D4 E4
+    { startBeat: 24.0, durBeat: 0.95, midi: 60, vowel: "a", detuneCents: -4 },
+    { startBeat: 25.0, durBeat: 0.95, midi: 60, vowel: "o", detuneCents: +6 },
+    { startBeat: 26.0, durBeat: 0.95, midi: 62, vowel: "e", detuneCents: -16 },
+    { startBeat: 27.0, durBeat: 0.95, midi: 64, vowel: "a", detuneCents: -8 },
+    // Bar 8: D4 (dotted) C4 C4 (half) — theme resolves to the tonic
+    { startBeat: 28.0, durBeat: 1.4, midi: 62, vowel: "a", detuneCents: -10, vibratoDepth: 0.38 },
+    { startBeat: 29.5, durBeat: 0.45, midi: 60, vowel: "o", detuneCents: -4 },
+    { startBeat: 30.0, durBeat: 1.9, midi: 60, vowel: "a", detuneCents: -6, vibratoDepth: 0.5 },
   ];
 
-  // Backing harmony (lower/upper thirds)
-  const harmonyNotes: VocalNoteSpec[] = [
-    { startBeat: 0.0, durBeat: 0.9, midi: 60, vowel: "o", detuneCents: 0, scoopCents: -15 },
-    { startBeat: 1.0, durBeat: 0.9, midi: 64, vowel: "o", detuneCents: 0, scoopCents: -15 },
-    { startBeat: 2.0, durBeat: 0.9, midi: 65, vowel: "a", detuneCents: 0, scoopCents: -15 },
-    { startBeat: 3.0, durBeat: 0.85, midi: 69, vowel: "a", detuneCents: 0 },
-    { startBeat: 4.0, durBeat: 1.4, midi: 67, vowel: "u", detuneCents: 0 },
-    { startBeat: 6.0, durBeat: 1.8, midi: 64, vowel: "o", detuneCents: 0 },
-    { startBeat: 8.0, durBeat: 1.4, midi: 60, vowel: "u", detuneCents: 0 },
-    { startBeat: 9.5, durBeat: 1.6, midi: 65, vowel: "a", detuneCents: 0 },
-    { startBeat: 12.0, durBeat: 1.9, midi: 67, vowel: "a", detuneCents: 0 },
-    { startBeat: 14.0, durBeat: 1.8, midi: 64, vowel: "o", detuneCents: 0 },
-  ];
+  // Harmony: a diatonic third below the lead (C major), long notes only.
+  const THIRD_BELOW: Record<number, number> = {
+    0: -3, // C -> A
+    2: -3, // D -> B
+    4: -4, // E -> C
+    5: -3, // F -> D
+    7: -3, // G -> E
+    9: -4, // A -> F
+    11: -3, // B -> G
+  };
+  const harmonyNotes: VocalNoteSpec[] = leadNotes
+    .filter((n) => n.durBeat >= 0.9)
+    .map((n) => ({
+      startBeat: n.startBeat,
+      durBeat: n.durBeat,
+      midi: n.midi + (THIRD_BELOW[n.midi % 12] ?? -3),
+      vowel: "o" as const,
+      detuneCents: 0,
+      scoopCents: -15,
+    }));
 
-  // Warm Electric Piano chords (Fmaj7 -> G6 -> Em7/Am7 -> Dm7/G7)
-  const chords = [
-    { startBeat: 0.0, durBeat: 2.0, notes: [53, 60, 64, 69] }, // Fmaj7
-    { startBeat: 2.0, durBeat: 2.0, notes: [53, 60, 64, 69] },
-    { startBeat: 4.0, durBeat: 2.0, notes: [55, 62, 64, 71] }, // G6
-    { startBeat: 6.0, durBeat: 2.0, notes: [55, 62, 67, 71] },
-    { startBeat: 8.0, durBeat: 2.0, notes: [52, 59, 64, 67] }, // Em7
-    { startBeat: 10.0, durBeat: 2.0, notes: [57, 64, 67, 72] }, // Am7
-    { startBeat: 12.0, durBeat: 2.0, notes: [50, 57, 60, 65] }, // Dm7
-    { startBeat: 14.0, durBeat: 2.0, notes: [55, 59, 62, 65] }, // G7
+  // Chords per 2 beats: C / G accompaniment for the theme.
+  const C_CHORD = [55, 60, 64, 67];
+  const G_CHORD = [55, 59, 62, 67];
+  const chordSeq: Array<{ notes: number[]; root: number }> = [
+    { notes: C_CHORD, root: 48 }, { notes: C_CHORD, root: 48 }, // bar 1
+    { notes: C_CHORD, root: 48 }, { notes: G_CHORD, root: 43 }, // bar 2
+    { notes: C_CHORD, root: 48 }, { notes: C_CHORD, root: 48 }, // bar 3
+    { notes: C_CHORD, root: 48 }, { notes: G_CHORD, root: 43 }, // bar 4
+    { notes: C_CHORD, root: 48 }, { notes: C_CHORD, root: 48 }, // bar 5
+    { notes: C_CHORD, root: 48 }, { notes: G_CHORD, root: 43 }, // bar 6
+    { notes: C_CHORD, root: 48 }, { notes: C_CHORD, root: 48 }, // bar 7
+    { notes: G_CHORD, root: 43 }, { notes: C_CHORD, root: 48 }, // bar 8
   ];
+  const chords = chordSeq.map((c, i) => ({
+    startBeat: i * 2.0,
+    durBeat: 2.0,
+    notes: c.notes,
+  }));
 
-  const bassNotes = [
-    { startBeat: 0.0, durBeat: 1.4, midi: 41 }, // F2
-    { startBeat: 1.5, durBeat: 0.45, midi: 41 },
-    { startBeat: 2.0, durBeat: 1.4, midi: 41 },
-    { startBeat: 3.5, durBeat: 0.45, midi: 45 }, // A2
-    { startBeat: 4.0, durBeat: 1.4, midi: 43 }, // G2
-    { startBeat: 5.5, durBeat: 0.45, midi: 43 },
-    { startBeat: 6.0, durBeat: 1.4, midi: 43 },
-    { startBeat: 7.5, durBeat: 0.45, midi: 47 }, // B2
-    { startBeat: 8.0, durBeat: 1.4, midi: 40 }, // E2
-    { startBeat: 9.5, durBeat: 0.45, midi: 43 },
-    { startBeat: 10.0, durBeat: 1.4, midi: 45 }, // A2
-    { startBeat: 11.5, durBeat: 0.45, midi: 40 },
-    { startBeat: 12.0, durBeat: 1.4, midi: 38 }, // D2
-    { startBeat: 13.5, durBeat: 0.45, midi: 41 },
-    { startBeat: 14.0, durBeat: 1.8, midi: 43 }, // G2
-  ];
+  const bassNotes = chordSeq.flatMap((c, i) => [
+    { startBeat: i * 2.0, durBeat: 1.4, midi: c.root },
+    { startBeat: i * 2.0 + 1.5, durBeat: 0.45, midi: c.root },
+  ]);
 
   const normalizeChannels = (channels: Float32Array[], targetPeak = 0.84) => {
     let peak = 0;

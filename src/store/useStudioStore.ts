@@ -152,7 +152,7 @@ export function createInitialDemoProject(): StudioProject {
   });
 
   return {
-    name: "City Pop Demo Session",
+    name: "第九デモ — 歓喜の歌",
     bpm: demo.bpm,
     timeSig: 4,
     tracks,
