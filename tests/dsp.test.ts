@@ -185,6 +185,33 @@ describe("pitchAnalysis + TD-PSOLA", () => {
     }
   });
 
+  it("keeps the demo vocal stems finite through unvoiced regions", () => {
+    const demo = createDemoStems(44100);
+    for (const stem of demo.stems.filter(
+      (s) => s.role === "vocal" || s.role === "harmony",
+    )) {
+      const analysis = analyzePitch(stem.channels, stem.sampleRate, 0, "major");
+      expect(
+        analysis.marks.some(
+          (m) => !m.voiced && !Number.isInteger(m.sample),
+        ),
+      ).toBe(true);
+      const out = synthesizePsola(
+        stem.channels,
+        analysis,
+        analysis.blobs.map((b) => ({ ...b })),
+        defaultPitchSettings({ correction: 0.85, retuneSpeedMs: 42 }),
+      );
+      for (const ch of out) {
+        let nonFinite = 0;
+        for (let i = 0; i < ch.length; i++) {
+          if (!Number.isFinite(ch[i])) nonFinite++;
+        }
+        expect(nonFinite).toBe(0);
+      }
+    }
+  }, 60000);
+
   it("splits pitch blobs cleanly and preserves note timeline", () => {
     const sr = 44100;
     const raw = makeHarmonicVoice(midiToFreq(64), 1.0, sr);
