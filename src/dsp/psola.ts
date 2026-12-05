@@ -229,9 +229,9 @@ export function synthesizePsola(
       for (let i = startOut; i <= endOut; i++) {
         const offset = i - centerOut;
         const w = 0.5 * (1 + Math.cos((Math.PI * offset) / halfW));
-        const srcIdx = Math.max(0, Math.min(len - 1, mark.sample + offset));
+        const srcPos = Math.max(0, Math.min(len - 1, mark.sample + offset));
         for (let c = 0; c < numCh; c++) {
-          outChannels[c][i] += rawChannels[c][srcIdx] * w * gain;
+          outChannels[c][i] += sampleLinear(rawChannels[c], srcPos) * w * gain;
         }
         winSum[i] += w;
       }
