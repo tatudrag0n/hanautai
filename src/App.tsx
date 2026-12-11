@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { CHANNEL_FX_PRESETS } from "./audio/presets";
 import { GlobalTooltip } from "./components/common/GlobalTooltip";
+import { OnboardingModal } from "./components/modals/OnboardingModal";
 import { EffectsRackView } from "./components/effects/EffectsRackView";
 import { MixerConsole } from "./components/mixer/MixerConsole";
 import { ShortcutsModal } from "./components/modals/ShortcutsModal";
@@ -46,6 +47,22 @@ export const App: React.FC = () => {
 
   const [showHelp, setShowHelp] = useState(false);
   const [showCredits, setShowCredits] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(() => {
+    try {
+      return localStorage.getItem("hanautai-onboarded-v1") !== "1";
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    if (showOnboarding) return;
+    try {
+      localStorage.setItem("hanautai-onboarded-v1", "1");
+    } catch {
+      /* storage unavailable */
+    }
+  }, [showOnboarding]);
   const [uiMode, setUiMode] = useState<"simple" | "pro">(() => {
     try {
       return localStorage.getItem("hanautai-ui-mode") === "pro" ? "pro" : "simple";
@@ -197,6 +214,7 @@ export const App: React.FC = () => {
       if (e.key === "Escape") {
         setShowHelp(false);
         setShowCredits(false);
+        setShowOnboarding(false);
         return;
       }
 
@@ -786,6 +804,27 @@ export const App: React.FC = () => {
       )}
 
       {showHelp && <ShortcutsModal onClose={() => setShowHelp(false)} />}
+      {showOnboarding && (
+        <OnboardingModal
+          onClose={() => setShowOnboarding(false)}
+          onImportFiles={(files) => {
+            setShowOnboarding(false);
+            void importAudioFiles(files, selectedTrackId, 0);
+          }}
+          onStartRecord={() => {
+            setShowOnboarding(false);
+            void toggleRecord();
+          }}
+          onLoadDemo={() => {
+            setShowOnboarding(false);
+            resetDemoProject();
+          }}
+          onOpenHelp={() => {
+            setShowOnboarding(false);
+            setShowHelp(true);
+          }}
+        />
+      )}
       {showCredits && <CreditsModal onClose={() => setShowCredits(false)} />}
       <GlobalTooltip />
     </div>
