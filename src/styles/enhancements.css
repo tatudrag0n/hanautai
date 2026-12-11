@@ -1,0 +1,95 @@
+/* =========================================================
+   enhancements.css — 操作アシスト（ツールチップ・ガイド）
+   studio.css の後に読み込み、既存スタイルを壊さない追加のみ。
+   ========================================================= */
+
+.hs-tip {
+  position: fixed;
+  z-index: 9999;
+  max-width: 300px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(24, 30, 43, 0.98);
+  color: #e8edf7;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 14px 32px -14px rgba(0, 0, 0, 0.95),
+    0 0 0 1px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -3px);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+}
+
+.hs-tip[data-show="1"] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.hs-tip[data-placement="bottom"] {
+  transform: translate(-50%, 3px);
+}
+
+.hs-tip[data-placement="bottom"][data-show="1"] {
+  transform: translate(-50%, 0);
+}
+
+[data-theme="light"] .hs-tip {
+  background: rgba(255, 255, 255, 0.99);
+  color: #1e2430;
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 16px 34px -16px rgba(15, 23, 42, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-tip {
+    transition: none;
+  }
+}
+
+/* ヘルプ内の補足ブロック（新規追加分） */
+.hs-tips {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.06);
+  border: 1px solid rgba(56, 189, 248, 0.18);
+}
+
+.hs-tips h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #7dd3fc;
+}
+
+.hs-tips ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 5px;
+}
+
+.hs-tips li {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--fg-dim, #a9b4c7);
+}
+
+.hs-tips strong {
+  color: var(--fg, #e6ebf5);
+}
+
+.hs-kbd-note {
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--fg-dim, #8f9bb0);
+}

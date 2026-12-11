@@ -49,9 +49,41 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
               <span><code>R</code> マイク録音開始 / 停止</span>
               <span><code>M</code> 選択トラック ミュート</span>
               <span><code>S</code> 選択トラック ソロ</span>
+              <span><code>L</code> ループ再生 ON / OFF</span>
+              <span><code>[</code> / <code>]</code> 前 / 次のトラックへ</span>
+              <span><code>1</code> / <code>2</code> / <code>3</code> ピッチ / エフェクト / タイムライン</span>
+              <span><code>Home</code> 先頭に戻る</span>
               <span><code>Cmd/Ctrl + Z</code> 元に戻す (Undo)</span>
               <span><code>Cmd/Ctrl + Shift + Z</code> やり直す (Redo)</span>
+              <span><code>Cmd/Ctrl + S</code> プロジェクトを保存</span>
+              <span><code>?</code> このガイドを開く</span>
+              <span><code>Esc</code> ダイアログを閉じる</span>
             </div>
+            <p className="hs-kbd-note">
+              入力欄にカーソルがあるときは、ショートカットは反応しません（誤操作防止）。
+            </p>
+          </div>
+
+          <div className="hs-tips">
+            <h4>うまくいかないとき</h4>
+            <ul>
+              <li>
+                <strong>マイクが使えない</strong> — アドレスバー左の鍵アイコンから「マイク」を許可し、
+                ページを再読み込みしてください。録音ボタンはヘッドホン併用がおすすめです。
+              </li>
+              <li>
+                <strong>音源が読み込めない</strong> — WAV / MP3 / OGG / FLAC / M4A に対応しています。
+                読み込めない場合は WAV に変換すると確実です。
+              </li>
+              <li>
+                <strong>音が鳴らない</strong> — ブラウザの仕様で、最初のクリックまでは音声が開始されません。
+                「再生」を一度押すと有効になります。
+              </li>
+              <li>
+                <strong>操作を戻したい</strong> — 失敗しても <code>Cmd/Ctrl + Z</code> で戻せます。
+                大きな操作の前後は自動で履歴に残ります。
+              </li>
+            </ul>
           </div>
         </div>
       </div>

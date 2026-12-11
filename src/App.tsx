@@ -12,6 +12,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { CHANNEL_FX_PRESETS } from "./audio/presets";
+import { GlobalTooltip } from "./components/common/GlobalTooltip";
 import { EffectsRackView } from "./components/effects/EffectsRackView";
 import { MixerConsole } from "./components/mixer/MixerConsole";
 import { ShortcutsModal } from "./components/modals/ShortcutsModal";
@@ -20,6 +21,7 @@ import { PitchStudio } from "./components/pitch/PitchStudio";
 import { TimelineView } from "./components/timeline/TimelineView";
 import { TopBar } from "./components/transport/TopBar";
 import { useStudioStore } from "./store/useStudioStore";
+import "./styles/enhancements.css";
 
 export const App: React.FC = () => {
   const store = useStudioStore();
@@ -177,6 +179,93 @@ export const App: React.FC = () => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [redo, selectedTrack, togglePlay, toggleRecord, undo, updateTrack]);
+
+  // 追加ショートカット: ヘルプ / ループ / トラック移動 / タブ切替 / 保存 / 先頭へ
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === "Escape") {
+        setShowHelp(false);
+        setShowCredits(false);
+        return;
+      }
+
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowHelp(true);
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey) {
+        if (e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          exportProjectJson();
+        }
+        return;
+      }
+
+      if (e.altKey) return;
+
+      if (e.key === "Home") {
+        e.preventDefault();
+        seekTransport(0);
+        return;
+      }
+
+      const k = e.key.toLowerCase();
+
+      if (k === "l") {
+        e.preventDefault();
+        updateProject(
+          (prev) => ({
+            ...prev,
+            loop: { ...prev.loop, enabled: !prev.loop.enabled },
+          }),
+          false,
+        );
+        return;
+      }
+
+      if (e.key === "[" || e.key === "]") {
+        e.preventDefault();
+        const list = project.tracks;
+        if (list.length === 0) return;
+        const at = list.findIndex((tr) => tr.id === selectedTrackId);
+        const next = (at + (e.key === "]" ? 1 : -1) + list.length) % list.length;
+        setSelectedTrackId(list[next].id);
+        return;
+      }
+
+      if (!simple && (k === "1" || k === "2" || k === "3")) {
+        e.preventDefault();
+        setConsoleExpanded(false);
+        setTopTab(k === "1" ? "pitch" : k === "2" ? "effects" : "timeline");
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    exportProjectJson,
+    project.tracks,
+    seekTransport,
+    selectedTrackId,
+    setConsoleExpanded,
+    setSelectedTrackId,
+    setTopTab,
+    simple,
+    updateProject,
+  ]);
 
   const handleSplitterDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -698,6 +787,7 @@ export const App: React.FC = () => {
 
       {showHelp && <ShortcutsModal onClose={() => setShowHelp(false)} />}
       {showCredits && <CreditsModal onClose={() => setShowCredits(false)} />}
+      <GlobalTooltip />
     </div>
   );
 };
