@@ -29,7 +29,14 @@ export const App: React.FC = () => {
   const store = useStudioStore();
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     try {
-      return localStorage.getItem("hanautai-theme") === "light"
+      const saved = localStorage.getItem("hanautai-theme");
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      /* storage unavailable */
+    }
+    // 未設定なら OS の外観設定に合わせる（既定が暗い画面になるのを避ける）
+    try {
+      return window.matchMedia("(prefers-color-scheme: light)").matches
         ? "light"
         : "dark";
     } catch {
@@ -82,7 +89,7 @@ export const App: React.FC = () => {
       setTopTab((t) => (t === "pitch" ? t : "pitch"));
     }
   }, [uiMode]);
-  const [consoleHeight, setConsoleHeight] = useState(326);
+  const [consoleHeight, setConsoleHeight] = useState(260);
   const [pitchSheet, setPitchSheet] = useState(false);
 
   // モバイル用ボトムシート: 開閉状態を html のクラスへ反映（CSS 側でスライド）

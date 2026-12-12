@@ -35,8 +35,8 @@ interface PitchEditorCanvasProps {
   onToggleCustomScaleNote?: (pc: number) => void;
 }
 
-const MIN_MIDI = 36; // C2
-const MAX_MIDI = 86; // D6
+const MIN_MIDI = 24; // C1
+const MAX_MIDI = 96; // C7
 const PIANO_W = 54;
 
 export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
@@ -57,7 +57,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [zoomX, setZoomX] = useState(110); // pixels per second
-  const [rowH, setRowH] = useState(18); // pixels per semitone
+  const [rowH, setRowH] = useState(14); // pixels per semitone
   const [scrollX, setScrollX] = useState(0);
   const [scrollMidiTop, setScrollMidiTop] = useState(76); // top visible MIDI
   const [hoverTime, setHoverTime] = useState<number | null>(null);
@@ -453,7 +453,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
           ctx.scale(dpr, dpr);
 
           // 1. Background & MIDI Note Grid Lanes
-          ctx.fillStyle = "#0b0e15";
+          ctx.fillStyle = "#141a25";
           ctx.fillRect(0, 0, w, h);
 
           const topMidi = Math.ceil(scrollMidiTop);
@@ -472,11 +472,11 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
             const isBlack = [1, 3, 6, 8, 10].includes(pc);
 
             if (!inScale && pitchSettings.scaleLock) {
-              ctx.fillStyle = "rgba(8, 10, 16, 0.96)";
+              ctx.fillStyle = "rgba(14, 19, 28, 0.96)";
             } else if (isBlack) {
-              ctx.fillStyle = "#111622";
+              ctx.fillStyle = "#1a2130";
             } else {
-              ctx.fillStyle = "#151b2a";
+              ctx.fillStyle = "#222a3a";
             }
             ctx.fillRect(PIANO_W, yTop, w - PIANO_W, rowH);
 
@@ -519,7 +519,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
             ctx.stroke();
 
             if (isBar) {
-              ctx.fillStyle = "#64748b";
+              ctx.fillStyle = "#8b9ab0";
               ctx.font = "600 10px ui-monospace, monospace";
               ctx.fillText(`BAR ${Math.floor(b / timeSig) + 1}`, x + 4, 12);
             }
@@ -685,7 +685,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
           }
 
           // 9. Left Piano Roll Keyboard Overlay
-          ctx.fillStyle = "#111622";
+          ctx.fillStyle = "#1a2130";
           ctx.fillRect(0, 0, PIANO_W, h);
           for (let m = bottomMidi; m <= topMidi; m++) {
             if (m < MIN_MIDI || m > MAX_MIDI) continue;
@@ -727,7 +727,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
             }
           }
 
-          ctx.strokeStyle = "#263044";
+          ctx.strokeStyle = "#33405a";
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(PIANO_W, 0);

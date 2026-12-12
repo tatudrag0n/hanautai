@@ -1,12 +1,12 @@
 :root {
-  --bg-0: #090b10;
-  --bg-1: #0f131c;
-  --bg-2: #161b26;
-  --bg-3: #1d2433;
-  --border: #273043;
-  --border-hi: #3a4763;
-  --text: #e2e8f0;
-  --text-muted: #94a3b8;
+  --bg-0: #161c27;
+  --bg-1: #1e2634;
+  --bg-2: #28313f;
+  --bg-3: #353f54;
+  --border: #424e68;
+  --border-hi: #5a6a8c;
+  --text: #e6ebf4;
+  --text-muted: #a7b4c8;
   --accent: #38bdf8;
   --accent-2: #22d3ee;
   --warn: #f59e0b;
@@ -76,7 +76,7 @@ select {
   height: 50px;
   min-height: 50px;
   padding: 0 12px;
-  background: linear-gradient(180deg, #161b26 0%, #10141d 100%);
+  background: linear-gradient(180deg, #232c3c 0%, #1a2130 100%);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -177,7 +177,7 @@ select {
   cursor: default;
 }
 .t-btn.play {
-  background: #1b2434;
+  background: #243044;
   border-color: #334155;
 }
 .t-btn.play.active {
@@ -220,7 +220,7 @@ select {
 .lcd-display {
   height: 30px;
   padding: 0 10px;
-  background: #07090e;
+  background: #0d1119;
   border: 1px solid #222b3d;
   border-radius: 6px;
   display: flex;
@@ -246,7 +246,7 @@ select {
 .bpm-box {
   height: 30px;
   padding: 0 8px;
-  background: #07090e;
+  background: #0d1119;
   border: 1px solid #222b3d;
   border-radius: 6px;
   display: flex;
@@ -301,7 +301,7 @@ select {
   top: calc(100% + 5px);
   left: 0;
   min-width: 220px;
-  background: #171d2a;
+  background: #202838;
   border: 1px solid var(--border-hi);
   border-radius: 8px;
   padding: 5px;
@@ -482,7 +482,7 @@ select {
 
 .top-deck {
   flex: 1;
-  min-height: 210px;
+  min-height: 240px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -491,7 +491,7 @@ select {
 .deck-splitter {
   height: 7px;
   min-height: 7px;
-  background: #0a0d13;
+  background: #131926;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   display: grid;
@@ -499,7 +499,7 @@ select {
   cursor: ns-resize;
 }
 .deck-splitter:hover {
-  background: #172033;
+  background: #1f2a3d;
 }
 .splitter-grip {
   width: 48px;
@@ -713,14 +713,14 @@ select {
   height: 19px;
   border-radius: 3px;
   border: 1px solid var(--border);
-  background: #1c2230;
+  background: #232c3c;
   color: #64748b;
   font-size: 9.5px;
   font-weight: 700;
   cursor: pointer;
 }
 .scale-key-btn.sharp {
-  background: #121621;
+  background: #1a2130;
 }
 .scale-key-btn.on {
   background: rgba(34, 197, 94, 0.22);
@@ -1051,7 +1051,7 @@ select {
 
 .fx-stage-subhead {
   padding: 5px 14px;
-  background: #121723;
+  background: #1a2130;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -1122,7 +1122,7 @@ select {
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
-  background: #0a0d14;
+  background: #131926;
 }
 .eq-canvas {
   width: 100%;
@@ -1406,7 +1406,7 @@ select {
 }
 .timeline-ruler {
   height: 26px;
-  background: #121723;
+  background: #1a2130;
   border-bottom: 1px solid var(--border);
   display: flex;
   position: sticky;
@@ -1462,10 +1462,10 @@ select {
 .timeline-row {
   display: flex;
   border-bottom: 1px solid var(--border);
-  background: #0d1018;
+  background: #151c28;
 }
 .timeline-row.selected {
-  background: #111623;
+  background: #1a2130;
 }
 .timeline-track-head {
   flex-shrink: 0;
@@ -1592,7 +1592,7 @@ select {
   flex: 1;
   min-height: 0;
   display: flex;
-  background: #0c0f16;
+  background: #141a26;
 }
 
 .mixer-strips-scroll {
@@ -1710,7 +1710,7 @@ select {
   padding: 0;
   border-radius: 3px;
   border: 1px solid var(--border);
-  background: #0d1017;
+  background: #151c28;
   color: #475569;
   font-size: 8.5px;
   font-weight: 700;
@@ -1832,7 +1832,7 @@ select {
   position: relative;
   width: 24px;
   height: 100%;
-  background: #0a0d13;
+  background: #131926;
   border: 1px solid #222a3a;
   border-radius: 4px;
   cursor: ns-resize;
@@ -1844,7 +1844,7 @@ select {
   bottom: 6px;
   width: 3px;
   transform: translateX(-50%);
-  background: #040508;
+  background: #0a0e15;
   border-radius: 2px;
 }
 .fader-fill {
@@ -1894,7 +1894,7 @@ select {
   font-family: var(--mono);
   font-size: 10px;
   color: var(--text);
-  background: #080b11;
+  background: #111722;
   border: 1px solid #202838;
   border-radius: 3px;
   padding: 1px 6px;
