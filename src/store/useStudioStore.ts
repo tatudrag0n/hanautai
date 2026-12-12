@@ -19,6 +19,7 @@ import {
 } from "../dsp/pitchAnalysis";
 import { synthesizePsola } from "../dsp/psola";
 import { encodeWav } from "../dsp/wavExport";
+import { isHealthyAudio } from "../dsp/audioGuard";
 import {
   clearProgress,
   friendlyAudioError,
@@ -83,13 +84,22 @@ export function buildClipFromAudio(options: {
 
   let processedChannels: Float32Array[] | null = null;
   if (analysis && options.pitchSettings?.enabled && !options.pitchSettings.bypass) {
-    processedChannels = synthesizePsola(
+    const synthesized = synthesizePsola(
       channels,
       analysis,
       blobs,
       options.pitchSettings,
       [],
     );
+    // 出力が破損していたら原音で鳴らす（無音・マスター破壊を防ぐ）
+    processedChannels = isHealthyAudio(synthesized) ? synthesized : null;
+    if (!processedChannels) {
+      notify(
+        "warn",
+        "ピッチ補正の結果が不正だったため、このクリップは原音で再生します。もう一度ピッチ補正をONにすると改善することがあります。",
+        "ピッチ補正を原音に切替",
+      );
+    }
   }
 
   return {
@@ -327,7 +337,10 @@ export function useStudioStore() {
           track.pitch,
           clip.drawnPitch,
         );
-        return { ...clip, processedChannels: processed };
+        return {
+          ...clip,
+          processedChannels: isHealthyAudio(processed) ? processed : null,
+        };
       });
       const updated = { ...track, clips };
       audioEngine.hotSwapTrackAudio(updated);
@@ -910,9 +923,10 @@ export function useStudioStore() {
             clonedPitch.customNotes,
           ),
         }));
-        const processed = c.analysis
+        const synthesized = c.analysis
           ? synthesizePsola(c.rawChannels, c.analysis, shiftedBlobs, clonedPitch, [])
           : null;
+        const processed = isHealthyAudio(synthesized) ? synthesized : null;
         return {
           ...c,
           id: nextId("clip"),
@@ -1179,13 +1193,16 @@ export function useStudioStore() {
             if (Array.isArray(rc.blobs) && rc.blobs.length > 0 && built.analysis) {
               built.blobs = rc.blobs;
               built.drawnPitch = rc.drawnPitch ?? [];
-              built.processedChannels = synthesizePsola(
+              const synthesizedProject = synthesizePsola(
                 built.rawChannels,
                 built.analysis,
                 built.blobs,
                 rt.pitch,
                 built.drawnPitch,
               );
+              built.processedChannels = isHealthyAudio(synthesizedProject)
+                ? synthesizedProject
+                : null;
             }
             clips.push(built);
           }
