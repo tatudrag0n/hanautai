@@ -192,39 +192,22 @@ class StudioAudioEngine {
       // "interactive" はバッファが 10ms 前後しかなく、OS やブラウザの負荷で
       // アンダーラン（音の途切れ）を起こしやすい。安定性を優先して
       // "playback"（大きめのバッファ）にする。
-      const ctx = this.createOutputContext(null);
+      const ctx = this.createOutputContext();
       this.ctx = ctx;
       this.attachStateWatch(ctx);
-      this.capOutputSampleRate();
     }
     return this.ctx;
   }
 
-  /** 出力用 AudioContext を作る。deviceRate が 48k 超なら 48k に落として DSP 負荷を下げる。 */
-  private createOutputContext(deviceRate: number | null): AudioContext {
-    const opts: AudioContextOptions = { latencyHint: "playback" };
-    if (deviceRate !== null && deviceRate > 48000) {
-      opts.sampleRate = 48000;
-    }
-    return new AudioContext(opts);
-  }
-
-  /** 96k/192k の出力機では DSP コストが 4 倍になりアンダーランしやすいので 48k に抑える */
-  private capOutputSampleRate(): void {
-    const ctx = this.ctx;
-    if (!ctx || ctx.sampleRate <= 48000) return;
-    try {
-      const capped = this.createOutputContext(ctx.sampleRate);
-      if (capped.sampleRate >= ctx.sampleRate) {
-        void capped.close().catch(() => {});
-        return;
-      }
-      this.ctx = capped;
-      this.attachStateWatch(capped);
-      void ctx.close().catch(() => {});
-    } catch {
-      // 生成できなければそのまま使う
-    }
+  /**
+   * 出力用 AudioContext。
+   * sampleRate は指定しない（= デバイスのネイティブレート）。
+   * 以前は負荷対策で 48k に固定していたが、デバイスが 96k/192k の場合に
+   * 出力段で再サンプリングが走り、ノイズっぽい付帯音が出ることがある。
+   * ネイティブレートなら変換が入らない。
+   */
+  private createOutputContext(): AudioContext {
+    return new AudioContext({ latencyHint: "playback" });
   }
 
   /** OS / デバイス都合でコンテキストが止められたときに自動復帰する（無音のまま進むのを防ぐ） */
@@ -1028,6 +1011,11 @@ class StudioAudioEngine {
 
   public async play(project: StudioProject, fromTime?: number): Promise<void> {
     const ctx = await this.resume();
+    if (typeof console !== "undefined") {
+      console.info(
+        `[audio] sampleRate=${ctx.sampleRate} baseLatency=${(ctx as AudioContext & { baseLatency?: number }).baseLatency?.toFixed(4) ?? "?"}s outputLatency=${(ctx as AudioContext & { outputLatency?: number }).outputLatency?.toFixed(4) ?? "?"}s state=${ctx.state}`,
+      );
+    }
     this.stopSourcesOnly();
 
     this.lastProjectRef = project;
