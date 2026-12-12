@@ -93,3 +93,154 @@
   font-size: 11px;
   color: var(--fg-dim, #8f9bb0);
 }
+
+/* =========================================================
+   初回オンボーディング
+   ========================================================= */
+.onboard-card {
+  width: min(680px, 94vw);
+}
+
+.onboard-eyebrow {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+}
+
+.onboard-title {
+  margin: 0 0 8px;
+  font-size: 22px;
+  line-height: 1.3;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: var(--fg, #e9eef7);
+  text-wrap: balance;
+}
+
+.onboard-lead {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--fg-dim, #93a1b5);
+  text-wrap: pretty;
+}
+
+.onboard-grid {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 14px;
+}
+
+.onboard-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    transform 0.06s ease;
+}
+
+.onboard-action:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.onboard-action:active {
+  transform: scale(0.99);
+}
+
+.onboard-ico {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.onboard-ico--rec {
+  background: rgba(248, 113, 113, 0.15);
+  color: #fca5a5;
+}
+
+.onboard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.onboard-body strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg, #e9eef7);
+}
+
+.onboard-body small {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--fg-dim, #93a1b5);
+}
+
+.onboard-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.onboard-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: #7dd3fc;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.onboard-help:hover {
+  text-decoration: underline;
+}
+
+.onboard-note {
+  margin: 12px 0 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--fg-dim, #8f9bb0);
+}
+
+[data-theme="light"] .onboard-action {
+  background: rgba(15, 23, 42, 0.03);
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+[data-theme="light"] .onboard-action:hover {
+  border-color: rgba(14, 165, 233, 0.5);
+  background: rgba(14, 165, 233, 0.08);
+}
+
+[data-theme="light"] .onboard-body strong,
+[data-theme="light"] .onboard-title {
+  color: #111827;
+}
+
+[data-theme="light"] .onboard-body small,
+[data-theme="light"] .onboard-lead,
+[data-theme="light"] .onboard-note {
+  color: #4b5563;
+}
