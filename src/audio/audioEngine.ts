@@ -157,6 +157,14 @@ class StudioAudioEngine {
   private lastTickCtxTime = 0;
   private activeSources: ActiveSource[] = [];
   private schedulerTimer: number | null = null;
+  /** ループ次パスを予約済みか（境界の手前で先に積む） */
+  private loopPassScheduled = false;
+  /** 「鳴っているはずなのに無音」を検出するための連続無音ティック数 */
+  private silentTicks = 0;
+  private recoverCount = 0;
+  private lastRecoverAt = -99;
+  /** この AudioContext で一度でも音が出たか（無音検出の誤爆防止） */
+  private sawSound = false;
   private lastProjectRef: StudioProject | null = null;
   private metronomeEnabled = false;
   private lastMetronomeBeat = -1;
@@ -179,14 +187,60 @@ class StudioAudioEngine {
 
   public ensureContext(): AudioContext {
     if (!this.ctx) {
-      this.ctx = new AudioContext({ latencyHint: "interactive" });
+      // 途切れ（プツプツ）対策:
+      // "interactive" はバッファが 10ms 前後しかなく、OS やブラウザの負荷で
+      // アンダーラン（音の途切れ）を起こしやすい。安定性を優先して
+      // "playback"（大きめのバッファ）にする。
+      const ctx = this.createOutputContext(null);
+      this.ctx = ctx;
+      this.attachStateWatch(ctx);
+      this.capOutputSampleRate();
     }
     return this.ctx;
   }
 
+  /** 出力用 AudioContext を作る。deviceRate が 48k 超なら 48k に落として DSP 負荷を下げる。 */
+  private createOutputContext(deviceRate: number | null): AudioContext {
+    const opts: AudioContextOptions = { latencyHint: "playback" };
+    if (deviceRate !== null && deviceRate > 48000) {
+      opts.sampleRate = 48000;
+    }
+    return new AudioContext(opts);
+  }
+
+  /** 96k/192k の出力機では DSP コストが 4 倍になりアンダーランしやすいので 48k に抑える */
+  private capOutputSampleRate(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.sampleRate <= 48000) return;
+    try {
+      const capped = this.createOutputContext(ctx.sampleRate);
+      if (capped.sampleRate >= ctx.sampleRate) {
+        void capped.close().catch(() => {});
+        return;
+      }
+      this.ctx = capped;
+      this.attachStateWatch(capped);
+      void ctx.close().catch(() => {});
+    } catch {
+      // 生成できなければそのまま使う
+    }
+  }
+
+  /** OS / デバイス都合でコンテキストが止められたときに自動復帰する（無音のまま進むのを防ぐ） */
+  private attachStateWatch(ctx: AudioContext): void {
+    ctx.onstatechange = () => {
+      if (ctx !== this.ctx) return;
+      const state = ctx.state as string;
+      if (this.isPlaying && (state === "suspended" || state === "interrupted")) {
+        void ctx.resume().catch(() => undefined);
+      }
+    };
+  }
+
   public async resume(): Promise<AudioContext> {
     const ctx = this.ensureContext();
-    if (ctx.state === "suspended") {
+    const state = ctx.state as string;
+    if (state === "suspended" || state === "interrupted") {
       await ctx.resume();
     }
     if (!this.masterNodes) {
@@ -958,12 +1012,21 @@ class StudioAudioEngine {
     clipGain.connect(destination);
     src.start(when, bufferOffset, playDuration);
 
-    collect?.push({
-      trackId: track.id,
-      clipId: clip.id,
-      source: src,
-      gainNode: clipGain,
-    });
+    if (collect) {
+      const entry: ActiveSource = {
+        trackId: track.id,
+        clipId: clip.id,
+        source: src,
+        gainNode: clipGain,
+      };
+      collect.push(entry);
+      // 鳴り終わったソースを残すと、ループを重ねるほど activeSources が
+      // 単調に増えて停止・復帰処理が重くなる。終了時に必ず外す。
+      src.onended = () => {
+        const i = collect.indexOf(entry);
+        if (i >= 0) collect.splice(i, 1);
+      };
+    }
   }
 
   public async play(project: StudioProject, fromTime?: number): Promise<void> {
@@ -978,6 +1041,10 @@ class StudioAudioEngine {
     this.lastTickCtxTime = ctx.currentTime;
     this.isPlaying = true;
     this.lastMetronomeBeat = -1;
+    this.loopPassScheduled = false;
+    this.silentTicks = 0;
+    this.recoverCount = 0;
+    this.lastRecoverAt = -99;
 
     this.scheduleCurrentSegment(ctx, project, this.playheadTime, ctx.currentTime);
 
@@ -1028,19 +1095,34 @@ class StudioAudioEngine {
     const loop = project.loop;
 
     if (loop.enabled && loop.endTime > loop.startTime + 0.05) {
+      // 境界で「止めてから繋ぎ直す」と必ず隙間（プツ）が出るため、
+      // 境界の手前で次パスを予約しておく。
+      const LOOKAHEAD = 0.35;
+      const remaining = loop.endTime - this.playheadTime;
+      if (!this.loopPassScheduled && remaining > 0 && remaining <= LOOKAHEAD) {
+        this.scheduleCurrentSegment(
+          this.ctx,
+          project,
+          loop.startTime,
+          now + remaining,
+        );
+        this.loopPassScheduled = true;
+      }
+
       if (this.playheadTime >= loop.endTime) {
-        const overflow = this.playheadTime - loop.endTime;
+        const span = loop.endTime - loop.startTime;
         this.playheadTime =
-          loop.startTime + (overflow % (loop.endTime - loop.startTime));
-        this.stopSourcesOnly();
-        this.scheduleCurrentSegment(this.ctx, project, this.playheadTime, now);
+          loop.startTime + ((this.playheadTime - loop.endTime) % span);
+        this.loopPassScheduled = false;
         this.lastMetronomeBeat = -1;
       }
     }
 
+    // 出力が「無音のまま進む」状態（停止→再生で無音になる不具合）から復帰する
+    this.watchSilence();
+
     // Metronome click
-    if (this.metronomeEnabled) {
-      const beatSec = 60 / Math.max(40, project.bpm);
+    if (this.metronomeEnabled) {      const beatSec = 60 / Math.max(40, project.bpm);
       const curBeat = Math.floor(this.playheadTime / beatSec);
       if (curBeat !== this.lastMetronomeBeat) {
         this.lastMetronomeBeat = curBeat;
@@ -1050,8 +1132,86 @@ class StudioAudioEngine {
     }
   }
 
-  private triggerClick(ctx: AudioContext, downbeat: boolean): void {
-    const osc = ctx.createOscillator();
+  /**
+   * 再生中に「音があるはずなのに完全無音」が続いたら、予約を組み直して復帰させる。
+   * 停止→再生で無音になる不具合の保険。
+   */
+  private watchSilence(): void {
+    const project = this.lastProjectRef;
+    const ctx = this.ctx;
+    if (!project || !ctx) return;
+
+    const spec = this.getSpectrumData("master");
+    if (!spec || spec.length === 0) return;
+
+    let peak = -Infinity;
+    for (let i = 0; i < spec.length; i++) {
+      if (spec[i] > peak) peak = spec[i];
+    }
+    if (peak > -100) {
+      this.sawSound = true;
+      this.silentTicks = 0;
+      return;
+    }
+
+    // 一度でも音が出た後に無音が続いた場合だけ復帰させる（起動直後の誤検出を避ける）
+    if (!this.sawSound) return;
+
+    const t = this.playheadTime;
+    const expectSound = project.tracks.some(
+      (tr) =>
+        !tr.mute &&
+        tr.volumeDb > -59.5 &&
+        tr.clips.some(
+          (c) =>
+            c.gainDb > -59.5 &&
+            t > c.startTime + 0.04 &&
+            t < c.startTime + c.duration - 0.02,
+        ),
+    );
+    if (!expectSound) {
+      this.silentTicks = 0;
+      return;
+    }
+
+    this.silentTicks++;
+    if (
+      this.silentTicks >= 24 &&
+      this.recoverCount < 5 &&
+      ctx.currentTime - this.lastRecoverAt > 3
+    ) {
+      this.silentTicks = 0;
+      this.recoverCount++;
+      this.lastRecoverAt = ctx.currentTime;
+      void this.recoverOutput();
+    }
+  }
+
+  /** 予約し直して音を戻す（出力デバイスには触らないので副作用が小さい） */
+  private async recoverOutput(): Promise<void> {
+    if (!this.isPlaying || !this.lastProjectRef) return;
+    const ctx = this.ensureContext();
+    try {
+      const state = ctx.state as string;
+      if (state === "suspended" || state === "interrupted") {
+        await ctx.resume();
+      }
+    } catch {
+      // ignore
+    }
+    if (!this.isPlaying || !this.lastProjectRef || !this.ctx) return;
+    this.stopSourcesOnly();
+    this.lastTickCtxTime = this.ctx.currentTime;
+    this.loopPassScheduled = false;
+    this.scheduleCurrentSegment(
+      this.ctx,
+      this.lastProjectRef,
+      this.playheadTime,
+      this.ctx.currentTime,
+    );
+  }
+
+  private triggerClick(ctx: AudioContext, downbeat: boolean): void {    const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = "triangle";
     osc.frequency.value = downbeat ? 1320 : 880;
