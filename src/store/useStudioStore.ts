@@ -945,6 +945,30 @@ export function useStudioStore() {
     [project.tracks, updateProject],
   );
 
+  const deleteClip = useCallback(
+    (trackId: string, clipId: string) => {
+      const track = project.tracks.find((t) => t.id === trackId);
+      const clip = track?.clips.find((c) => c.id === clipId);
+      if (!track || !clip) return;
+
+      updateTrack(
+        trackId,
+        (t) => ({ ...t, clips: t.clips.filter((c) => c.id !== clipId) }),
+        { recordHistory: true },
+      );
+      setSelectedClipId((cur) => (cur === clipId ? null : cur));
+      setStatusMessage(
+        `クリップ「${clip.name}」を削除しました（元に戻すで復元できます）`,
+      );
+      notify(
+        "info",
+        `「${clip.name}」を削除しました。Ctrl/⌘ + Z で元に戻せます。`,
+        "クリップ削除",
+      );
+    },
+    [project.tracks, updateTrack],
+  );
+
   const deleteTrack = useCallback(
     (trackId: string) => {
       if (project.tracks.length <= 1) {
@@ -1295,6 +1319,7 @@ export function useStudioStore() {
     toggleRecord,
     addTrack,
     duplicateHarmonyTrack,
+    deleteClip,
     deleteTrack,
     importAudioFiles,
     exportWavMix,

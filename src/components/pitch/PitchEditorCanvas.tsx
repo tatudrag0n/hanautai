@@ -373,7 +373,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     void audioEngine.playReferenceTone(snapped, 0.22);
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+  const handleWheel = (e: WheelEvent) => {
     e.preventDefault();
     const rect = canvasRef.current?.getBoundingClientRect();
 
@@ -415,6 +415,21 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
       Math.max(MIN_MIDI + 10, Math.min(MAX_MIDI, top - (e.deltaY > 0 ? 0.8 : -0.8))),
     );
   };
+
+  // React の onWheel は passive で登録されるため preventDefault が効かない。
+  // canvas へ直接、非 passive のリスナーを付ける。
+  const wheelRef = useRef(handleWheel);
+  useEffect(() => {
+    wheelRef.current = handleWheel;
+  });
+
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => wheelRef.current(e);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   // Render loop at 60fps for crisp live playhead + smooth vector curves
   useEffect(() => {
@@ -832,7 +847,6 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onDoubleClick={handleDoubleClick}
-          onWheel={handleWheel}
           onPointerLeave={() => {
             setHoverTime(null);
             setHoverMidi(null);

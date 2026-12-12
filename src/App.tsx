@@ -132,6 +132,7 @@ export const App: React.FC = () => {
     toggleRecord,
     addTrack,
     duplicateHarmonyTrack,
+    deleteClip,
     deleteTrack,
     importAudioFiles,
     exportWavMix,
@@ -241,6 +242,16 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        selectedClip &&
+        selectedTrack
+      ) {
+        e.preventDefault();
+        deleteClip(selectedTrack.id, selectedClip.id);
+        return;
+      }
+
       const k = e.key.toLowerCase();
 
       if (k === "l") {
@@ -275,9 +286,12 @@ export const App: React.FC = () => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    deleteClip,
     exportProjectJson,
     project.tracks,
     seekTransport,
+    selectedClip,
+    selectedTrack,
     selectedTrackId,
     setConsoleExpanded,
     setSelectedTrackId,
