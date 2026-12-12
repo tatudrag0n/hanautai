@@ -83,6 +83,27 @@ export const App: React.FC = () => {
     }
   }, [uiMode]);
   const [consoleHeight, setConsoleHeight] = useState(326);
+  const [pitchSheet, setPitchSheet] = useState(false);
+
+  // モバイル用ボトムシート: 開閉状態を html のクラスへ反映（CSS 側でスライド）
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("pitch-sheet-open", pitchSheet);
+    return () => root.classList.remove("pitch-sheet-open");
+  }, [pitchSheet]);
+
+  // シート内のボタンを押したら閉じる（スライダー操作では閉じない）
+  useEffect(() => {
+    if (!pitchSheet) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest(".pitch-topbar button") || t?.closest(".pitch-canvas")) {
+        setPitchSheet(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [pitchSheet]);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const dragCounterRef = useRef(0);
 
@@ -143,6 +164,11 @@ export const App: React.FC = () => {
     updateSpaceBus,
     updateMaster,
   } = store;
+
+  // タブ移動やミキサー拡大時はシートを閉じる
+  useEffect(() => {
+    if (topTab !== "pitch" || consoleExpanded) setPitchSheet(false);
+  }, [topTab, consoleExpanded]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -217,6 +243,7 @@ export const App: React.FC = () => {
         setShowHelp(false);
         setShowCredits(false);
         setShowOnboarding(false);
+        setPitchSheet(false);
         return;
       }
 
@@ -815,6 +842,18 @@ export const App: React.FC = () => {
           <span>{simple ? "詳細モード" : "かんたん"}</span>
         </button>
       </nav>
+
+      {topTab === "pitch" && !consoleExpanded && (
+        <button
+          type="button"
+          className="pitch-sheet-fab"
+          aria-expanded={pitchSheet}
+          onClick={() => setPitchSheet((v) => !v)}
+        >
+          <Sliders size={16} />
+          {pitchSheet ? "閉じる" : "音を整える"}
+        </button>
+      )}
 
       {isDraggingFile && (
         <div className="file-drop-overlay">
