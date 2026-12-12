@@ -47,6 +47,8 @@ interface PitchStudioProps {
     options?: { snapBlobsToScale?: boolean; recordHistory?: boolean },
   ) => void;
   onEnsureAnalyzed: (clipId: string) => void;
+  /** 既存の解析を捨てて音程検出をやり直す（手動編集はリセット） */
+  onReanalyze?: () => void;
   onUpdateBlobs: (
     clipId: string,
     updater: (blobs: PitchBlob[]) => PitchBlob[],
@@ -79,6 +81,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
   onToggleSolo,
   onUpdatePitch,
   onEnsureAnalyzed,
+  onReanalyze,
   onUpdateBlobs,
   onUpdateDrawnPitch,
   onSplitBlob,
@@ -660,6 +663,16 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
           >
             <RotateCcw size={12} /> 初期化
           </button>
+          {onReanalyze && (
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={onReanalyze}
+              title="音程検出をやり直します（手動の編集はリセットされます）"
+            >
+              再解析
+            </button>
+          )}
         </div>
       </div>
       )}

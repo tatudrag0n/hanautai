@@ -444,12 +444,12 @@ export function useStudioStore() {
   );
 
   const ensureClipAnalyzed = useCallback(
-    (trackId: string, clipId: string) => {
+    (trackId: string, clipId: string, force = false) => {
       updateTrack(
         trackId,
         (t) => {
           const clips = t.clips.map((c) => {
-            if (c.id !== clipId || c.analysis) return c;
+            if (c.id !== clipId || (c.analysis && !force)) return c;
             const analysis = analyzePitch(
               c.rawChannels,
               c.sampleRate,

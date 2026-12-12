@@ -659,6 +659,11 @@ export const App: React.FC = () => {
                 onEnsureAnalyzed={(clipId) =>
                   ensureClipAnalyzed(selectedTrack.id, clipId)
                 }
+                onReanalyze={
+                  selectedClip
+                    ? () => ensureClipAnalyzed(selectedTrack.id, selectedClip.id, true)
+                    : undefined
+                }
                 onUpdateBlobs={(clipId, updater, rec) =>
                   updateClipBlobs(selectedTrack.id, clipId, updater, rec)
                 }

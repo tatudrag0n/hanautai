@@ -285,7 +285,7 @@ function median(values: number[]): number {
     : (sorted[mid - 1] + sorted[mid]) * 0.5;
 }
 
-function smoothPitchFrames(frames: PitchFrame[]): void {
+export function smoothPitchFrames(frames: PitchFrame[]): void {
   // 1. Bridge 1-2 frame unvoiced micro-dropouts inside sustained phrases
   for (let i = 1; i < frames.length - 1; i++) {
     if (!frames[i].voiced) {
@@ -322,6 +322,68 @@ function smoothPitchFrames(frames: PitchFrame[]): void {
       }
     }
   }
+
+  // 3. オクターブ誤検出の折り返し。
+  //    実唱は 1〜2 フレームだけ 2 倍/1/2 倍の周波数に化けることがあり、5 フレーム中央値
+  //    では直りきらない（誤検出が連続すると中央値も引っ張られる）。9 フレームの
+  //    局所中央値に対して「ほぼ正確な 12 半音単位のズレ」だけを畳み戻す。
+  const med9 = new Array<number>(frames.length).fill(0);
+  for (let i = 0; i < frames.length; i++) {
+    if (!frames[i].voiced) continue;
+    const win: number[] = [];
+    for (let k = Math.max(0, i - 4); k <= Math.min(frames.length - 1, i + 4); k++) {
+      if (frames[k].voiced && frames[k].midi > 0) win.push(frames[k].midi);
+    }
+    if (win.length >= 4) med9[i] = median(win);
+  }
+  for (let i = 0; i < frames.length; i++) {
+    if (!frames[i].voiced || med9[i] <= 0) continue;
+    const d = frames[i].midi - med9[i];
+    const oct = Math.round(d / 12) * 12;
+    if (oct !== 0 && Math.abs(d) >= 10 && Math.abs(d - oct) < 1.6) {
+      frames[i].midi -= oct;
+      frames[i].freq = 440 * Math.pow(2, (frames[i].midi - 69) / 12);
+    }
+  }
+
+  // 4. 残った 1 フレームのジッタを 3 点中央値で均す（ビブラートはほぼ動かない）
+  const afterFold = frames.map((f) => (f.voiced ? f.midi : 0));
+  for (let i = 1; i < frames.length - 1; i++) {
+    if (!frames[i].voiced) continue;
+    const a = afterFold[i - 1];
+    const b = afterFold[i];
+    const c = afterFold[i + 1];
+    if (a > 0 && c > 0) {
+      const m = median([a, b, c]);
+      if (Math.abs(m - b) > 0.4 && Math.abs(m - b) < 7) {
+        frames[i].midi = m;
+        frames[i].freq = 440 * Math.pow(2, (m - 69) / 12);
+      }
+    }
+  }
+}
+
+/**
+ * 極端に短い断片ブロブを隣のノートへ吸収する（編集画面の「ちぎれ」を減らす）。
+ */
+function mergeTinyBlobs(blobs: PitchBlob[], minDur = 0.045): PitchBlob[] {
+  if (blobs.length <= 1) return blobs;
+  const out: PitchBlob[] = [];
+  for (const b of blobs) {
+    const prev = out[out.length - 1];
+    const dur = b.endTime - b.startTime;
+    if (prev) {
+      const gap = b.startTime - prev.endTime;
+      const sameNote = Math.abs(b.rawMidi - prev.rawMidi) <= 2;
+      if (dur < 0.035 || (sameNote && gap < 0.03 && dur < minDur)) {
+        prev.endTime = Math.max(prev.endTime, b.endTime);
+        prev.meanEnergy = Math.max(prev.meanEnergy, b.meanEnergy);
+        continue;
+      }
+    }
+    out.push({ ...b });
+  }
+  return out;
 }
 
 /**
@@ -607,7 +669,7 @@ export function analyzePitch(
 
   smoothPitchFrames(frames);
   const marks = extractPitchMarks(mono, frames, sampleRate, hopSize);
-  const blobs = segmentPitchBlobs(frames, keyRoot, scale, customNotes);
+  const blobs = mergeTinyBlobs(segmentPitchBlobs(frames, keyRoot, scale, customNotes));
   const waveformPeaks = computeWaveformPeaks(mono, 600);
 
   return {
