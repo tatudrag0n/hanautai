@@ -288,6 +288,12 @@
   color: #7dd3fc;
 }
 
+.fb-progress-time {
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-dim, #8f9bb0);
+}
+
 .fb-spinner {
   width: 14px;
   height: 14px;

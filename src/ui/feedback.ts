@@ -17,6 +17,8 @@ export interface FeedbackProgress {
   label: string;
   /** 0..1 / null は不定（スピナーのみ） */
   value: number | null;
+  /** 実測の経過時間表示に使う開始時刻 */
+  startedAt: number;
 }
 
 const MAX_TOASTS = 4;
@@ -68,13 +70,17 @@ export function clearToasts() {
 }
 
 export function setProgress(label: string, value: number | null = null) {
-  progress = { label, value };
+  progress = {
+    label,
+    value,
+    startedAt: progress?.startedAt ?? Date.now(),
+  };
   emit();
 }
 
 export function updateProgress(value: number, label?: string) {
   if (!progress) return;
-  progress = { label: label ?? progress.label, value };
+  progress = { ...progress, label: label ?? progress.label, value };
   emit();
 }
 

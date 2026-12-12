@@ -1,4 +1,4 @@
-import React, { useSyncExternalStore } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
 import {
   dismissToast,
@@ -21,6 +21,18 @@ const ICONS = {
 export const FeedbackHost: React.FC = () => {
   const toasts = useSyncExternalStore(subscribeFeedback, getToasts, getToasts);
   const progress = useSyncExternalStore(subscribeFeedback, getProgress, getProgress);
+  const [, setTick] = useState(0);
+
+  // 経過時間を実測して表示する（OfflineAudioContext は一括レンダリングのため分割不可）
+  useEffect(() => {
+    if (!progress) return;
+    const id = window.setInterval(() => setTick((n) => n + 1), 200);
+    return () => window.clearInterval(id);
+  }, [progress]);
+
+  const elapsedSec = progress
+    ? Math.max(0, Date.now() - progress.startedAt) / 1000
+    : 0;
 
   return (
     <div className="fb-stack">
@@ -29,6 +41,7 @@ export const FeedbackHost: React.FC = () => {
           <div className="fb-progress-head">
             <span className="fb-spinner" aria-hidden="true" />
             <span className="fb-progress-label">{progress.label}</span>
+            <span className="fb-progress-time">{elapsedSec.toFixed(1)}s</span>
             {typeof progress.value === "number" && (
               <span className="fb-progress-pct">
                 {Math.round(Math.min(1, Math.max(0, progress.value)) * 100)}%
