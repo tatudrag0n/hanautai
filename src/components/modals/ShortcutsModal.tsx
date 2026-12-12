@@ -51,6 +51,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
               <span><code>M</code> 選択トラック ミュート</span>
               <span><code>S</code> 選択トラック ソロ</span>
               <span><code>L</code> ループ再生 ON / OFF</span>
+              <span><code>A</code> 原音 / 補正後の即時比較</span>
               <span><code>[</code> / <code>]</code> 前 / 次のトラックへ</span>
               <span><code>1</code> / <code>2</code> / <code>3</code> ピッチ / エフェクト / タイムライン</span>
               <span><code>Home</code> 先頭に戻る</span>

@@ -266,6 +266,13 @@ export const App: React.FC = () => {
         return;
       }
 
+      // A: 原音 / 補正後 の即時比較
+      if (k === "a" && selectedTrack) {
+        e.preventDefault();
+        updateTrackPitch(selectedTrack.id, { bypass: !selectedTrack.pitch.bypass });
+        return;
+      }
+
       if (e.key === "[" || e.key === "]") {
         e.preventDefault();
         const list = project.tracks;
@@ -298,6 +305,7 @@ export const App: React.FC = () => {
     setTopTab,
     simple,
     updateProject,
+    updateTrackPitch,
   ]);
 
   const handleSplitterDown = (e: React.PointerEvent<HTMLDivElement>) => {
