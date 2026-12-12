@@ -5,6 +5,7 @@ import { alignBlobsToReference } from "../audio/referencePitch";
 import { detectTempo } from "../dsp/tempo";
 import { timeStretchChannels } from "../dsp/timeStretch";
 import {
+  cleanTrackFx,
   defaultMaster,
   defaultPitchSettings,
   defaultSpaceBus,
@@ -1041,10 +1042,10 @@ export function useStudioStore() {
               mute: false,
               solo: false,
               armed: false,
-              sendReverb: 0.2,
-              sendDelay: 0.1,
+              sendReverb: 0,
+              sendDelay: 0,
               pitch,
-              fx: defaultTrackFx("vocal"),
+              fx: cleanTrackFx("vocal"),
               clips: [clip],
             };
             updateProject((prev) => ({

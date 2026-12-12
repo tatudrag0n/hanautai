@@ -187,6 +187,22 @@ export function defaultTrackFx(role: TrackRole = "vocal"): TrackFxSettings {
   };
 }
 
+/**
+ * 取り込んだ音源用の「素通し」FX。
+ * DAW でインサートを何も挿していない状態と同じで、EQ/コンプ/サチュレーション/モジュレーションを
+ * すべて OFF にする。キャラクターはユーザーが必要なときに足す。
+ */
+export function cleanTrackFx(role: TrackRole = "vocal"): TrackFxSettings {
+  const base = defaultTrackFx(role);
+  return {
+    order: base.order,
+    eq: { ...base.eq, enabled: false },
+    comp: { ...base.comp, enabled: false },
+    sat: { ...base.sat, enabled: false },
+    mod: { ...base.mod, enabled: false },
+  };
+}
+
 export function defaultSpaceBus(): SpaceBusSettings {
   return {
     reverbType: "plate",
@@ -211,7 +227,7 @@ export function defaultMaster(): MasterSettings {
     width: 1.05,
     eqLowDb: 0.5,
     eqMidDb: 0,
-    eqHighDb: 0.3,
+    eqHighDb: 0,
     glueEnabled: true,
     glueThreshold: -12,
     glueRatio: 2.2,
