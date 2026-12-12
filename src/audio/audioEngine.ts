@@ -1,4 +1,5 @@
 import { buildWaveshaperCurve } from "../dsp/biquadResponse";
+import { buildSafetyClipCurve } from "../dsp/safetyClip";
 import { midiToFreq } from "../dsp/musicTheory";
 import { yinDetectWindow } from "../dsp/pitchAnalysis";
 import { generateReverbIr } from "../dsp/reverbIR";
@@ -335,12 +336,8 @@ class StudioAudioEngine {
     limiter.knee.value = 0;
 
     const safetyClip = ctx.createWaveShaper();
-    const clipCurve = new Float32Array(new ArrayBuffer(1024 * 4));
-    for (let i = 0; i < 1024; i++) {
-      const x = (i * 2) / 1023 - 1;
-      clipCurve[i] = Math.tanh(x * 1.1) / Math.tanh(1.1);
-    }
-    safetyClip.curve = clipCurve;
+    // 通常レベルは素通し、ピークだけを丸める（旧カーブは +2.8dB の歪みだった）
+    safetyClip.curve = buildSafetyClipCurve();
 
     const masterFader = ctx.createGain();
     const analyserSplit = ctx.createChannelSplitter(2);

@@ -156,12 +156,14 @@ export function defaultComp(role: TrackRole = "vocal"): CompSettings {
 }
 
 export function defaultSat(role: TrackRole = "vocal"): SatSettings {
+  // 既定で歪ませすぎると、取り込んだ音源が「ガサついて」聞こえる。
+  // キャラクターは残しつつ、ミックス量とドライブを控えめにする。
   return {
     enabled: role === "vocal" || role === "bass",
     mode: role === "bass" ? "tape" : "tube",
-    drive: role === "vocal" ? 0.18 : role === "bass" ? 0.25 : 0.15,
+    drive: role === "vocal" ? 0.12 : role === "bass" ? 0.18 : 0.1,
     tone: role === "vocal" ? 0.15 : 0,
-    mix: role === "vocal" ? 0.32 : 0.35,
+    mix: role === "vocal" ? 0.15 : 0.2,
   };
 }
 
@@ -209,7 +211,7 @@ export function defaultMaster(): MasterSettings {
     width: 1.05,
     eqLowDb: 0.5,
     eqMidDb: 0,
-    eqHighDb: 0.8,
+    eqHighDb: 0.3,
     glueEnabled: true,
     glueThreshold: -12,
     glueRatio: 2.2,
