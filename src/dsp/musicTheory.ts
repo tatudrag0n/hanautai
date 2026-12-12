@@ -126,6 +126,19 @@ function pearsonCorrelation(a: number[], b: number[]): number {
   return den > 1e-9 ? num / den : 0;
 }
 
+const MAJOR_MASK = [1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1];
+const MINOR_MASK = [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0];
+
+/** 各音が音階内にどれだけ収まっているか（0..1）。旋律の調判定を補強する。 */
+function scaleCoverage(hist: number[], mask: number[], total: number): number {
+  if (total <= 1e-9) return 0;
+  let inside = 0;
+  for (let i = 0; i < 12; i++) {
+    if (mask[i]) inside += hist[i];
+  }
+  return inside / total;
+}
+
 export function detectKeyAndScale(
   frames: PitchFrame[],
   blobs?: PitchBlob[],
@@ -139,6 +152,11 @@ export function detectKeyAndScale(
       const cadenceWeight = i === 0 || i === blobs.length - 1 ? 1.35 : 1.0;
       hist[pc] += dur * Math.max(0.2, b.meanEnergy) * cadenceWeight;
     }
+    // 旋律は最後の音（終止音）に解決する。トニック判定の手掛かりとして重く見る。
+    const last = blobs[blobs.length - 1];
+    const lastPc = ((Math.round(last.rawMidi) % 12) + 12) % 12;
+    const lastDur = Math.max(0.2, last.endTime - last.startTime);
+    hist[lastPc] += lastDur * Math.max(0.2, last.meanEnergy) * 1.6;
   } else {
     for (const f of frames) {
       if (!f.voiced || f.midi <= 0) continue;
@@ -161,13 +179,17 @@ export function detectKeyAndScale(
     for (let i = 0; i < 12; i++) {
       rotated[i] = hist[(root + i) % 12];
     }
-    const majScore = pearsonCorrelation(rotated, MAJOR_PROFILE);
+    const majScore =
+      0.6 * pearsonCorrelation(rotated, MAJOR_PROFILE) +
+      0.4 * scaleCoverage(rotated, MAJOR_MASK, total);
     if (majScore > bestScore) {
       bestScore = majScore;
       bestRoot = root;
       bestScale = "major";
     }
-    const minScore = pearsonCorrelation(rotated, MINOR_PROFILE);
+    const minScore =
+      0.6 * pearsonCorrelation(rotated, MINOR_PROFILE) +
+      0.4 * scaleCoverage(rotated, MINOR_MASK, total);
     if (minScore > bestScore) {
       bestScore = minScore;
       bestRoot = root;

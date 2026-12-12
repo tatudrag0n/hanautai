@@ -63,6 +63,7 @@ interface PitchStudioProps {
   onAnalyzeTempo: () => number | null;
   onStretchToTempo: () => void;
   onSetProjectBpm: (bpm: number) => void;
+  onSeek?: (timeSec: number) => void;
   onGenerateHarmony: (semitones: number) => void;
   onStartRecord: () => void;
   simple?: boolean;
@@ -86,6 +87,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
   onAnalyzeTempo,
   onStretchToTempo,
   onSetProjectBpm,
+  onSeek,
   onGenerateHarmony,
   onStartRecord,
   simple = false,
@@ -678,6 +680,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
         }
         onSplitBlob={(blobId, t) => onSplitBlob(clip.id, blobId, t)}
         onToggleCustomScaleNote={handleToggleScaleNote}
+        onSeek={onSeek}
       />
     </div>
   );

@@ -644,6 +644,7 @@ export const App: React.FC = () => {
                 clip={selectedClip}
                 bpm={project.bpm}
                 timeSig={project.timeSig}
+                onSeek={seekTransport}
                 onSelectTrack={setSelectedTrackId}
                 onToggleSolo={() =>
                   updateTrack(

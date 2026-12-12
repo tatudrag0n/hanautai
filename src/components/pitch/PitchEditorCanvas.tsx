@@ -33,11 +33,14 @@ interface PitchEditorCanvasProps {
   ) => void;
   onSplitBlob: (blobId: string, time: number) => void;
   onToggleCustomScaleNote?: (pc: number) => void;
+  /** 上部ルーラーのクリック/ドラッグで再生位置を移動する */
+  onSeek?: (timeSec: number) => void;
 }
 
 const MIN_MIDI = 24; // C1
 const MAX_MIDI = 96; // C7
 const PIANO_W = 54;
+const RULER_H = 22;
 
 export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
   clip,
@@ -52,6 +55,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
   onUpdateDrawnPitch,
   onSplitBlob,
   onToggleCustomScaleNote,
+  onSeek,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -94,6 +98,9 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     | {
         mode: "draw";
         points: PitchDrawPoint[];
+      }
+    | {
+        mode: "seek";
       }
     | {
         mode: "pan";
@@ -152,6 +159,14 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
       } else {
         void audioEngine.playReferenceTone(midiInt, 0.3);
       }
+      return;
+    }
+
+    // 上部ルーラー: クリック & ドラッグで再生位置をシーク（スクラブ）
+    if (y < RULER_H && onSeek) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragStateRef.current = { mode: "seek" };
+      onSeek(Math.max(0, xToTime(Math.max(PIANO_W, x))));
       return;
     }
 
@@ -274,6 +289,14 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
 
     const ds = dragStateRef.current;
     if (!ds) return;
+
+    if (ds.mode === "seek") {
+      const rect2 = canvasRef.current?.getBoundingClientRect();
+      if (!rect2 || !onSeek) return;
+      const tx = e.clientX - rect2.left;
+      onSeek(Math.max(0, xToTime(Math.max(PIANO_W, tx))));
+      return;
+    }
 
     if (ds.mode === "pan") {
       const dx = e.clientX - ds.startX;
