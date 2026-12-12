@@ -436,3 +436,87 @@
   font-variant-numeric: tabular-nums;
   color: var(--fg-dim, #8f9bb0);
 }
+
+/* =========================================================
+   モバイル（〜820px）
+   上部の固定領域を詰めて、編集キャンバスに高さを回す
+   ========================================================= */
+@media (max-width: 820px) {
+  .topbar {
+    padding: 6px 10px;
+    gap: 8px;
+  }
+
+  .topbar-transport {
+    gap: 6px;
+  }
+
+  /* 横はみ出し防止: ナビ行を折り返す（高さ固定だと子がはみ出して重なる） */
+  .studio-root .workspace-nav {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    height: auto;
+    min-height: 38px;
+  }
+
+  .studio-root .nav-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    height: auto;
+  }
+
+  /* 表示モード切替は下部ナビにもあるため、上部では省スペース化 */
+  .studio-root .mode-toggle {
+    display: none;
+  }
+
+  /* 長文ステータスはトーストに任せ、上部では場所を空ける */
+  .status-pill {
+    display: none;
+  }
+
+  /* 「迷ったら…」の補足は高さを食うため隠す（同じ操作はナビにもある） */
+  .step-bar {
+    padding: 6px 10px;
+  }
+
+  .step-bar .next-hint {
+    display: none;
+  }
+
+  .top-deck {
+    min-height: 0;
+  }
+
+  /* ピッチ画面: 操作列を横スクロール1段にして、キャンバスへ高さを回す */
+  .pitch-topbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 8px;
+    padding-bottom: 6px;
+  }
+
+  .pitch-topbar > * {
+    flex: 0 0 auto;
+  }
+
+  .simple-hint {
+    display: none;
+  }
+
+  .pitch-canvas-shell {
+    min-height: 300px;
+  }
+
+  /* ミキサー: 指で横に送れることを分かりやすく */
+  .mixer-strips-scroll {
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scrollbar-width: thin;
+  }
+
+  .mixer-strips-scroll > * {
+    scroll-snap-align: start;
+  }
+}
