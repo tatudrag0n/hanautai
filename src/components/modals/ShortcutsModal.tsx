@@ -54,6 +54,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
               <span><code>[</code> / <code>]</code> 前 / 次のトラックへ</span>
               <span><code>1</code> / <code>2</code> / <code>3</code> ピッチ / エフェクト / タイムライン</span>
               <span><code>Home</code> 先頭に戻る</span>
+              <span><code>Delete</code> 選択中のクリップを削除</span>
               <span><code>Cmd/Ctrl + Z</code> 元に戻す (Undo)</span>
               <span><code>Cmd/Ctrl + Shift + Z</code> やり直す (Redo)</span>
               <span><code>Cmd/Ctrl + S</code> プロジェクトを保存</span>
