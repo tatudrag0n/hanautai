@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Copy, Scissors, Trash2, Upload } from "lucide-react";
 import { audioEngine } from "../../audio/audioEngine";
 import { computeMinMaxPeaks } from "../../dsp/pitchAnalysis";
@@ -42,6 +42,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   const [pxPerSec, setPxPerSec] = useState(86);
   const [snapToBeat, setSnapToBeat] = useState(true);
   const playheadRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const zoomAnchorRef = useRef<{ time: number; px: number } | null>(null);
 
   const totalSec = Math.max(
     16,
@@ -61,6 +63,45 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
+  }, [pxPerSec]);
+
+  // Ctrl/⌘ + ホイール: カーソル位置を基準に拡大縮小 / Shift + ホイール: 横スクロール
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const rect = el.getBoundingClientRect();
+        const pointerX = e.clientX - rect.left;
+        const timeAtPointer = Math.max(
+          0,
+          (pointerX + el.scrollLeft - HEADER_W) / pxPerSec,
+        );
+        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        const next = Math.min(400, Math.max(20, pxPerSec * factor));
+        if (Math.abs(next - pxPerSec) < 0.01) return;
+        zoomAnchorRef.current = { time: timeAtPointer, px: pointerX };
+        setPxPerSec(next);
+        return;
+      }
+      if (e.shiftKey) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [pxPerSec]);
+
+  useLayoutEffect(() => {
+    const anchor = zoomAnchorRef.current;
+    const el = scrollRef.current;
+    if (!anchor || !el) return;
+    zoomAnchorRef.current = null;
+    el.scrollLeft = Math.max(0, HEADER_W + anchor.time * pxPerSec - anchor.px);
   }, [pxPerSec]);
 
   const beatSec = 60 / Math.max(40, bpm);
@@ -302,23 +343,27 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           <button
             type="button"
             className="mini-btn"
-            onClick={() => setPxPerSec((z) => Math.max(30, z * 0.8))}
+            onClick={() => setPxPerSec((z) => Math.max(20, z * 0.8))}
+            title="縮小（Ctrl/⌘ + ホイールでも拡大縮小できます）"
           >
             縮小
           </button>
           <button
             type="button"
             className="mini-btn"
-            onClick={() => setPxPerSec((z) => Math.min(240, z * 1.25))}
+            onClick={() => setPxPerSec((z) => Math.min(400, z * 1.25))}
+            title="拡大（Ctrl/⌘ + ホイールでも拡大縮小できます）"
           >
             拡大
           </button>
+          <span className="zoom-readout">{Math.round(pxPerSec)} px/s</span>
         </div>
       </div>
 
       {/* Scrollable Arrangement Area */}
       <div
         className="timeline-scroll"
+        ref={scrollRef}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();

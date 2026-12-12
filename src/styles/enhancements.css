@@ -247,8 +247,7 @@
 
 /* =========================================================
    通知トースト / 進捗カード
-   ========================================================= */
-.fb-stack {
+   ========================================================= */.fb-stack {
   position: fixed;
   right: 16px;
   bottom: 16px;
@@ -427,4 +426,13 @@
   .fb-toast { animation: none; }
   .fb-spinner { animation-duration: 2s; }
   .fb-bar > i { transition: none; }
+}
+
+/* タイムラインのズーム倍率表示 */
+.zoom-readout {
+  align-self: center;
+  margin-left: 4px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-dim, #8f9bb0);
 }
