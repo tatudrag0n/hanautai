@@ -613,12 +613,25 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
           // 5. Raw Pitch Curve (dashed white/slate)
           if (clip.analysis) {
             const frames = clip.analysis.frames;
+            // 表示用に 3 点中央値。解析側の補正をすり抜けた 1 フレームの棘も画面上は消す。
+            const drawMidis = frames.map((f, i) => {
+              if (!f.voiced || f.midi <= 0) return 0;
+              const prev = i > 0 && frames[i - 1].voiced ? frames[i - 1].midi : 0;
+              const next =
+                i < frames.length - 1 && frames[i + 1].voiced ? frames[i + 1].midi : 0;
+              if (prev > 0 && next > 0) {
+                const arr = [prev, f.midi, next].sort((x, y) => x - y);
+                return arr[1];
+              }
+              return f.midi;
+            });
             ctx.strokeStyle = "rgba(226, 232, 240, 0.42)";
             ctx.lineWidth = 1.4;
             ctx.setLineDash([4, 3]);
             ctx.beginPath();
             let penDown = false;
-            for (const f of frames) {
+            for (let fi = 0; fi < frames.length; fi++) {
+              const f = frames[fi];
               if (!f.voiced || f.midi <= 0) {
                 penDown = false;
                 continue;
@@ -628,7 +641,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
                 penDown = false;
                 continue;
               }
-              const fy = midiToY(f.midi);
+              const fy = midiToY(drawMidis[fi]);
               if (!penDown) {
                 ctx.moveTo(fx, fy);
                 penDown = true;

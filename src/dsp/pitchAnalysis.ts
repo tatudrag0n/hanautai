@@ -361,6 +361,26 @@ export function smoothPitchFrames(frames: PitchFrame[]): void {
       }
     }
   }
+  // 5. 孤立したトゲ落とし。前後 ±5 フレームがほぼ同じ音なのに自分だけ跳ねている
+  //    フレームは倍音の誤検出なので、11 フレーム中央値へ寄せる（本物の音の移行は残す）。
+  const stable = frames.map((f) => (f.voiced ? f.midi : 0));
+  for (let i = 5; i < frames.length - 5; i++) {
+    if (!frames[i].voiced) continue;
+    const a = stable[i - 5];
+    const b = stable[i + 5];
+    if (a <= 0 || b <= 0) continue;
+    if (Math.abs(a - b) > 2.5) continue; // 実際に音が動いている区間は触らない
+    const win: number[] = [];
+    for (let k = i - 5; k <= i + 5; k++) {
+      if (stable[k] > 0) win.push(stable[k]);
+    }
+    if (win.length < 7) continue;
+    const m = median(win);
+    if (Math.abs(stable[i] - m) > 1.5) {
+      frames[i].midi = m;
+      frames[i].freq = 440 * Math.pow(2, (m - 69) / 12);
+    }
+  }
 }
 
 /**
@@ -652,10 +672,10 @@ export function analyzePitch(
   const frames: PitchFrame[] = rawResults.map((r) => {
     const voiced =
       r.rms >= rmsGate &&
-      r.confidence >= 0.72 &&
+      r.confidence >= 0.75 &&
       r.freq >= 55 &&
       r.freq <= 1100 &&
-      r.zcr < 0.25;
+      r.zcr < 0.22;
     const midi = voiced ? freqToMidi(r.freq) : 0;
     return {
       time: r.time,

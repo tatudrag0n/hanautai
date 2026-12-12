@@ -34,6 +34,15 @@ describe("smoothPitchFrames", () => {
     expect(frames[40].midi).toBeCloseTo(69, 1);
   });
 
+  it("倍音への誤検出（+19半音）のトゲも落とす", () => {
+    const frames = steady(57);
+    for (let i = 30; i < 33; i++) frames[i] = frame(76, i); // 3 次倍音あたりへ跳ぶ
+    smoothPitchFrames(frames);
+    for (let i = 30; i < 33; i++) {
+      expect(Math.abs(frames[i].midi - 57)).toBeLessThan(1);
+    }
+  });
+
   it("半音未満のビブラートを潰さない", () => {
     const frames = steady(57).map((f, i) => {
       const vib = 0.35 * Math.sin(i * 0.4);
