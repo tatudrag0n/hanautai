@@ -59,7 +59,7 @@
 .hs-tips {
   margin-top: 14px;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: 3px;
   background: rgba(56, 189, 248, 0.06);
   border: 1px solid rgba(56, 189, 248, 0.18);
 }
@@ -140,7 +140,7 @@
   width: 100%;
   padding: 12px 14px;
   text-align: left;
-  border-radius: 12px;
+  border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.03);
   cursor: pointer;
@@ -165,7 +165,7 @@
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: 3px;
   background: rgba(56, 189, 248, 0.14);
   color: #7dd3fc;
 }
@@ -262,7 +262,7 @@
 .fb-progress {
   pointer-events: auto;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 3px;
   background: rgba(20, 26, 38, 0.97);
   border: 1px solid rgba(56, 189, 248, 0.35);
   box-shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.95);
@@ -308,7 +308,7 @@
   position: relative;
   height: 4px;
   margin-top: 10px;
-  border-radius: 999px;
+  border-radius: 3px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.1);
 }
@@ -317,7 +317,7 @@
   display: block;
   height: 100%;
   width: 0%;
-  border-radius: 999px;
+  border-radius: 3px;
   background: linear-gradient(90deg, #38bdf8, #a78bfa);
   transition: width 0.25s ease;
 }
@@ -333,7 +333,7 @@
   align-items: flex-start;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 3px;
   background: rgba(20, 26, 38, 0.97);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.95);
@@ -547,7 +547,7 @@
     gap: 6px;
     height: 40px;
     padding: 0 14px;
-    border-radius: 999px;
+    border-radius: 3px;
     border: 1px solid rgba(56, 189, 248, 0.5);
     background: rgba(14, 20, 32, 0.92);
     color: #7dd3fc;

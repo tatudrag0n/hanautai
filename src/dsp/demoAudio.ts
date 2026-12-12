@@ -336,6 +336,18 @@ function synthesizeDrums(
     }
   }
 
+  // ノイズ系のハット/スネアはほぼ Nyquist まで詰まっていて耳に「ガサつく」ため、
+  // ドラムバスに 1 ポールのローパスを 1 段かけて超高域だけ落とす。
+  // （アタック感は残しつつ、8k 以上のざらつきだけを削る）
+  const a = 1 - Math.exp((-2 * Math.PI * 7500) / sr);
+  for (const buf of [outL, outR]) {
+    let y = 0;
+    for (let i = 0; i < len; i++) {
+      y += a * (buf[i] - y);
+      buf[i] = y;
+    }
+  }
+
   return [outL, outR];
 }
 
