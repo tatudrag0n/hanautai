@@ -375,17 +375,45 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    const rect = canvasRef.current?.getBoundingClientRect();
+
     if (e.ctrlKey || e.metaKey) {
-      setZoomX((z) => Math.max(45, Math.min(400, z * (e.deltaY < 0 ? 1.12 : 0.89))));
-    } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      setScrollX((s) => Math.max(0, s + e.deltaX / zoomX));
-    } else if (e.shiftKey) {
-      setScrollX((s) => Math.max(0, s + e.deltaY / zoomX));
-    } else {
-      setScrollMidiTop((top) =>
-        Math.max(MIN_MIDI + 10, Math.min(MAX_MIDI, top - (e.deltaY > 0 ? 0.8 : -0.8))),
-      );
+      // カーソル下の時刻を固定したまま横方向に拡大縮小
+      const next = Math.max(45, Math.min(400, zoomX * (e.deltaY < 0 ? 1.12 : 0.89)));
+      if (Math.abs(next - zoomX) < 0.01) return;
+      if (rect) {
+        const x = e.clientX - rect.left;
+        const timeAt = scrollX + (x - PIANO_W) / zoomX;
+        setScrollX(Math.max(0, timeAt - (x - PIANO_W) / next));
+      }
+      setZoomX(next);
+      return;
     }
+
+    if (e.altKey) {
+      // カーソル下の音程を固定したまま縦方向に拡大縮小
+      const next = Math.max(11, Math.min(32, rowH * (e.deltaY < 0 ? 1.12 : 0.89)));
+      if (Math.abs(next - rowH) < 0.01) return;
+      if (rect) {
+        const y = e.clientY - rect.top;
+        const midiAt = scrollMidiTop - y / rowH;
+        setScrollMidiTop(
+          Math.max(MIN_MIDI + 10, Math.min(MAX_MIDI, midiAt + y / next)),
+        );
+      }
+      setRowH(next);
+      return;
+    }
+
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      setScrollX((s) => Math.max(0, s + delta / zoomX));
+      return;
+    }
+
+    setScrollMidiTop((top) =>
+      Math.max(MIN_MIDI + 10, Math.min(MAX_MIDI, top - (e.deltaY > 0 ? 0.8 : -0.8))),
+    );
   };
 
   // Render loop at 60fps for crisp live playhead + smooth vector curves

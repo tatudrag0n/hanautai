@@ -27,6 +27,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
                 <li><strong>しゃくり分割:</strong> 「分割」ツールでノートの途中をクリックして切り分け</li>
                 <li><strong>Before/After聴き比べ:</strong> 左上の「ON/OFF」ボタンで原音と瞬時比較</li>
                 <li><strong>自動ハモリ:</strong> 「+ ハモリ生成」で3度/5度上のハモリトラックを即作成</li>
+                <li><strong>拡大縮小:</strong> <code>Ctrl/⌘ + ホイール</code> でカーソル位置を基準に横ズーム、<code>Alt + ホイール</code> で縦ズーム、<code>Shift + ホイール</code> で横スクロール</li>
               </ul>
             </div>
 
