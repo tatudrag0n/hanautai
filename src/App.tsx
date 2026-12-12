@@ -12,6 +12,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { CHANNEL_FX_PRESETS } from "./audio/presets";
+import { FeedbackHost } from "./components/common/FeedbackHost";
 import { GlobalTooltip } from "./components/common/GlobalTooltip";
 import { OnboardingModal } from "./components/modals/OnboardingModal";
 import { EffectsRackView } from "./components/effects/EffectsRackView";
@@ -827,6 +828,7 @@ export const App: React.FC = () => {
       )}
       {showCredits && <CreditsModal onClose={() => setShowCredits(false)} />}
       <GlobalTooltip />
+      <FeedbackHost />
     </div>
   );
 };

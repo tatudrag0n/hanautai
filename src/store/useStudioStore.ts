@@ -19,6 +19,14 @@ import {
 } from "../dsp/pitchAnalysis";
 import { synthesizePsola } from "../dsp/psola";
 import { encodeWav } from "../dsp/wavExport";
+import {
+  clearProgress,
+  friendlyAudioError,
+  friendlyExportError,
+  friendlyMicError,
+  notify,
+  setProgress,
+} from "../ui/feedback";
 import type {
   AudioClip,
   FxModuleId,
@@ -764,6 +772,11 @@ export function useStudioStore() {
       setStatusMessage(
         `録音完了 (${clip.duration.toFixed(1)}s / ${clip.blobs.length} ノート検出)`,
       );
+      notify(
+        "success",
+        `${clip.duration.toFixed(1)}秒の録音を取り込み、${clip.blobs.length}個のノートを検出しました。`,
+        "録音完了",
+      );
       return;
     }
 
@@ -792,8 +805,9 @@ export function useStudioStore() {
       }
       setStatusMessage(`「${armedTrack.name}」に録音中...`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setStatusMessage(`マイク録音エラー: ${msg}`);
+      const info = friendlyMicError(err);
+      setStatusMessage(`マイク録音エラー: ${info.title}`);
+      notify("error", info.message, info.title);
       setIsRecording(false);
     }
   }, [
@@ -1019,8 +1033,9 @@ export function useStudioStore() {
             setStatusMessage(`「${file.name}」を「${destTrack.name}」に追加しました`);
           }
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          setStatusMessage(`読込失敗 (${file.name}): ${msg}`);
+          const info = friendlyAudioError(file.name, err);
+          setStatusMessage(`読込失敗 (${file.name})`);
+          notify("error", info.message, info.title);
         }
       }
     },
@@ -1033,11 +1048,14 @@ export function useStudioStore() {
     async (options: { loopOnly?: boolean; soloTrackId?: string; label?: string } = {}) => {
       try {
         setStatusMessage("高品質ミックスWAVをレンダリング中...");
+        setProgress("ミックスを計算しています…", 0.12);
         const { channels, sampleRate } = await audioEngine.renderMixOffline(
           project,
           options,
         );
+        setProgress("WAVファイルに変換しています…", 0.72);
         const wavBuf = encodeWav(channels, sampleRate, 16);
+        setProgress("ファイルを保存しています…", 0.94);
         const blob = new Blob([wavBuf], { type: "audio/wav" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -1046,10 +1064,18 @@ export function useStudioStore() {
         a.download = `${project.name.replace(/\s+/g, "_")}_${suffix}.wav`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1500);
+        clearProgress();
         setStatusMessage("WAVファイルを書き出しました！");
+        notify(
+          "success",
+          `${project.name} のWAVを書き出しました。ダウンロードフォルダを確認してください。`,
+          "書き出し完了",
+        );
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        setStatusMessage(`WAV書き出しエラー: ${msg}`);
+        clearProgress();
+        const info = friendlyExportError(err);
+        setStatusMessage(`WAV書き出しエラー: ${info.title}`);
+        notify("error", info.message, info.title);
       }
     },
     [project],
@@ -1166,6 +1192,11 @@ export function useStudioStore() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setStatusMessage(`読込失敗: ${msg}`);
+      notify(
+        "error",
+        "プロジェクトを読み込めませんでした。HanautAIで保存した .hanautai.json か確認してください。",
+        "読み込みエラー",
+      );
     }
   }, []);
 
