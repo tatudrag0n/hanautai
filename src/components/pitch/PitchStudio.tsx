@@ -451,37 +451,38 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
         </div>
         )}
 
-        {/* Presets & Harmony Helper */}
+        {/* Presets & Harmony Helper（横スクロール1段。高さを抑えてピッチ編集領域を広く取る） */}
         <div className="pitch-section presets-section">
-          <div className="preset-pills">
+          <div className="preset-strip" role="listbox" aria-label="ピッチ補正プリセット">
             {PITCH_PRESETS.map((p) => (
               <button
                 key={p.id}
                 type="button"
-                className={`preset-pill ${activePresetId === p.id ? "active" : ""}`}
+                role="option"
+                aria-selected={activePresetId === p.id}
+                className={`preset-chip ${activePresetId === p.id ? "active" : ""}`}
                 title={p.desc}
                 onClick={() => onUpdatePitch(p.patch, { recordHistory: true })}
               >
                 {p.label}
               </button>
             ))}
-          </div>
-          <div className="harmony-actions">
+            <span className="preset-strip-sep" aria-hidden="true" />
             <button
               type="button"
-              className="tool-chip"
+              className="preset-chip harmony"
               onClick={() => onGenerateHarmony(4)}
               title="このトラックを複製して3度上のハモリを自動生成"
             >
-              + ハモリ生成 (+3度)
+              + ハモリ (+3度)
             </button>
             <button
               type="button"
-              className="tool-chip"
+              className="preset-chip harmony"
               onClick={() => onGenerateHarmony(7)}
               title="このトラックを複製して5度上のハモリを自動生成"
             >
-              + ハモリ生成 (+5度)
+              + ハモリ (+5度)
             </button>
           </div>
         </div>

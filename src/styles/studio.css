@@ -2888,3 +2888,80 @@ select {
     font-size: 11px;
   }
 }
+
+/* ============================================================
+Pitch preset strip（横スクロール1段）
+プリセットを増やしても縦に伸びないようにし、ピッチ編集の高さを確保する
+============================================================ */
+.presets-section {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.preset-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 3px;
+}
+.preset-strip::-webkit-scrollbar {
+  height: 5px;
+}
+.preset-strip::-webkit-scrollbar-thumb {
+  background: var(--border-hi);
+  border-radius: 3px;
+}
+.preset-strip::-webkit-scrollbar-track {
+  background: transparent;
+}
+.preset-chip {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11px;
+  line-height: 22px;
+  white-space: nowrap;
+  background: var(--bg-2);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.preset-chip:hover {
+  color: var(--text);
+  border-color: var(--border-hi);
+}
+.preset-chip.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.preset-chip.harmony {
+  color: var(--accent);
+  border-style: dashed;
+}
+.preset-strip-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 2px;
+}
+
+/* ピッチ編集領域を最大化する: 縦が短い画面では説明文と余白を削る */
+.pitch-canvas-shell {
+  min-height: 200px;
+}
+@media (max-height: 900px) {
+  .simple-hint {
+    display: none;
+  }
+  .pitch-topbar {
+    padding: 4px 10px;
+  }
+}
