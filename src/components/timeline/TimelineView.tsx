@@ -43,6 +43,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   const [trackH, setTrackH] = useState(TRACK_H);
   const [snapToBeat, setSnapToBeat] = useState(true);
   const playheadRef = useRef<HTMLDivElement>(null);
+  const rulerDragRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const zoomAnchorRef = useRef<{ time: number; px: number } | null>(null);
 
@@ -118,8 +119,27 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left - HEADER_W;
     if (x < 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    rulerDragRef.current = true;
     const t = Math.max(0, x / pxPerSec);
     onSeek(t);
+  };
+
+  const handleRulerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!rulerDragRef.current) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left - HEADER_W;
+    if (x < 0) return;
+    onSeek(Math.max(0, x / pxPerSec));
+  };
+
+  const handleRulerPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    rulerDragRef.current = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
   };
 
   const handleClipDragStart = (
@@ -384,7 +404,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           style={{ width: HEADER_W + totalSec * pxPerSec }}
         >
           {/* Ruler */}
-          <div className="timeline-ruler" onPointerDown={handleRulerPointerDown}>
+          <div
+            className="timeline-ruler"
+            onPointerDown={handleRulerPointerDown}
+            onPointerMove={handleRulerPointerMove}
+            onPointerUp={handleRulerPointerUp}
+            onPointerCancel={handleRulerPointerUp}
+          >
             <div className="ruler-corner" style={{ width: HEADER_W }}>
               BAR / TIME (クリックで移動)
             </div>

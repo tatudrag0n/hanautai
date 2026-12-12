@@ -163,11 +163,21 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     }
 
     // 上部ルーラー: クリック & ドラッグで再生位置をシーク（スクラブ）
-    if (y < RULER_H && onSeek) {
-      e.currentTarget.setPointerCapture(e.pointerId);
+    if (y < RULER_H && onSeek) {      e.currentTarget.setPointerCapture(e.pointerId);
       dragStateRef.current = { mode: "seek" };
       onSeek(Math.max(0, xToTime(Math.max(PIANO_W, x))));
       return;
+    }
+
+    // 再生バー（縦カーソル）を直接掴んでもシークできる
+    if (onSeek) {
+      const playX = timeToX(audioEngine.getPlayheadTime());
+      if (Math.abs(x - playX) <= 7) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        dragStateRef.current = { mode: "seek" };
+        onSeek(Math.max(0, xToTime(Math.max(PIANO_W, x))));
+        return;
+      }
     }
 
     // Middle-mouse or Space/Alt pan
@@ -288,7 +298,14 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     setHoverMidi(m);
 
     const ds = dragStateRef.current;
-    if (!ds) return;
+    if (!ds) {
+      // 再生バーの上（または上部ルーラー）では掴んで動かせることを示す
+      if (onSeek) {
+        const playX = timeToX(audioEngine.getPlayheadTime());
+        canvas.style.cursor = Math.abs(x - playX) <= 7 || y < RULER_H ? "col-resize" : "";
+      }
+      return;
+    }
 
     if (ds.mode === "seek") {
       const rect2 = canvasRef.current?.getBoundingClientRect();
