@@ -40,6 +40,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   onOpenPitchForClip,
 }) => {
   const [pxPerSec, setPxPerSec] = useState(86);
+  const [trackH, setTrackH] = useState(TRACK_H);
   const [snapToBeat, setSnapToBeat] = useState(true);
   const playheadRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -71,6 +72,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     if (!el) return;
 
     const onWheel = (e: WheelEvent) => {
+      if (e.altKey) {
+        // トラックの高さ（縦方向の拡大縮小）
+        e.preventDefault();
+        setTrackH((h) => Math.max(48, Math.min(140, h + (e.deltaY < 0 ? 6 : -6))));
+        return;
+      }
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         const rect = el.getBoundingClientRect();
@@ -411,7 +418,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             <div
               key={track.id}
               className={`timeline-row ${track.id === selectedTrackId ? "selected" : ""}`}
-              style={{ height: TRACK_H }}
+              style={{ height: trackH }}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
