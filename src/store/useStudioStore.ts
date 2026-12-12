@@ -1018,7 +1018,9 @@ export function useStudioStore() {
           if (!destTrack || list.length > 1) {
             const newId = nextId("track");
             const color = TRACK_COLORS[project.tracks.length % TRACK_COLORS.length];
-            const pitch = defaultPitchSettings("vocal");
+            // 取り込んだ音源を勝手にピッチ補正（PSOLA）すると、歌モノ以外は
+            // 粒状感のある「ガサついた」音になる。解析だけしておいて補正は OFF で始める。
+            const pitch = { ...defaultPitchSettings("vocal"), enabled: false };
             const clip = buildClipFromAudio({
               name: file.name.replace(/\.[^.]+$/, ""),
               channels,

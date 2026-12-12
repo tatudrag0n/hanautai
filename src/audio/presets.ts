@@ -36,10 +36,10 @@ export function defaultEq(role: TrackRole = "vocal"): EqSettings {
       lowFreq: 160,
       lowGain: -1.5,
       midFreq: 2600,
-      midGain: 2.5,
+      midGain: 1.5,
       midQ: 1.2,
       highFreq: 8500,
-      highGain: 3.0,
+      highGain: 1.5,
     };
   }
   if (role === "harmony") {
