@@ -25,6 +25,8 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
                 <li><strong>セント微調整:</strong> <code>Shift</code> を押しながらドラッグで滑らかに調整</li>
                 <li><strong>スケール吸着:</strong> ノートをダブルクリックでキー音階に即スナップ</li>
                 <li><strong>しゃくり分割:</strong> 「分割」ツールでノートの途中をクリックして切り分け</li>
+                <li><strong>範囲プリセット:</strong> 右ドラッグで範囲選択 → メニューから選ぶとその範囲のノートだけにプリセット適用。右クリック単体は1ノートだけ。ノート選択中に上部のプリセットを押しても範囲だけに適用されます</li>
+                <li><strong>複数選択:</strong> <code>Shift</code>+クリックで追加選択、<code>Ctrl/Cmd + A</code> で全ノート選択</li>
                 <li><strong>Before/After聴き比べ:</strong> 左上の「ON/OFF」ボタンで原音と瞬時比較</li>
                 <li><strong>自動ハモリ:</strong> 「+ ハモリ生成」で3度/5度上のハモリトラックを即作成</li>
                 <li><strong>拡大縮小:</strong> <code>Ctrl/⌘ + ホイール</code> でカーソル位置を基準に横ズーム、<code>Alt + ホイール</code> で縦ズーム、<code>Shift + ホイール</code> で横スクロール</li>
@@ -39,6 +41,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
                 <li><strong>空間XYパッド:</strong> 1つのパッドでリバーブ深さ(縦) × ディレイ量(横)を調整</li>
                 <li><strong>チャンネルノブ:</strong> 上下ドラッグで調整 / <code>Shift</code>で微調整 / ダブルクリックで初期値</li>
                 <li><strong>音声取り込み:</strong> タイムラインへ WAV / MP3 / OGG ファイルをドラッグ＆ドロップ</li>
+                <li><strong>ミキサー非表示:</strong> <code>V</code>キーまたは右上のボタンで音量フェーダーを隠してピッチ編集を広く使えます。上部の「ミキサー」タブで全画面表示</li>
               </ul>
             </div>
           </div>
@@ -60,7 +63,13 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
               <span><code>Cmd/Ctrl + Shift + Z</code> やり直す (Redo)</span>
               <span><code>Cmd/Ctrl + S</code> プロジェクトを保存</span>
               <span><code>?</code> このガイドを開く</span>
-              <span><code>Esc</code> ダイアログを閉じる</span>
+              <span><code>Esc</code> ダイアログを閉じる / ノート選択を解除</span>
+              <span><code>V</code> ミキサー表示 / 非表示</span>
+              <span><code>←</code> / <code>→</code> 再生位置を5秒移動（Shiftで1秒）</span>
+              <span><code>Q</code> / <code>W</code> / <code>E</code> / <code>T</code> ピッチツール切替（移動 / 分割 / 手描き / リセット）</span>
+              <span><code>Ctrl/Cmd + A</code> 全ノート選択</span>
+              <span><code>↑</code> / <code>↓</code> 選択ノートを±1半音（Shiftで±10セント）</span>
+              <span><code>0</code> 選択ノートの範囲プリセットを解除</span>
             </div>
             <p className="hs-kbd-note">
               入力欄にカーソルがあるときは、ショートカットは反応しません（誤操作防止）。

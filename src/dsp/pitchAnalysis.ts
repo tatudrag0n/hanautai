@@ -487,6 +487,16 @@ export function extractPitchMarks(
   return marks;
 }
 
+/**
+ * Note segmentation by optimal piecewise-constant fitting (dynamic
+ * programming) over the pitch contour, with a boundary bonus at energy
+ * dips so re-articulated same-pitch notes (E E, C C) still split.
+ *
+ * The previous greedy splitter compared against a recent-pitch median with
+ * a 0.85-semitone threshold and bridged unvoiced gaps up to 55 ms, so
+ * semitone steps sung flat (E -> F at -34 cents) and same-pitch repeats
+ * merged into one blob and the correction center landed on the wrong note.
+ */
 export function segmentPitchBlobs(
   frames: PitchFrame[],
   keyRoot = 0,
@@ -497,82 +507,189 @@ export function segmentPitchBlobs(
   if (frames.length === 0) return blobs;
 
   const hopDur = frames.length > 1 ? frames[1].time - frames[0].time : 256 / 44100;
-  const maxGapFrames = Math.max(2, Math.round(0.055 / hopDur));
-  const minBlobDur = 0.045;
+  const fps = 1 / hopDur;
+  // Unvoiced gaps of 1-2 frames are micro-dropouts; 3+ frames is a real
+  // note separation (release + attack) and always splits.
+  const maxBridgeGap = 2;
+  const minSegFrames = Math.max(4, Math.round(0.04 * fps));
+  const maxSegFrames = Math.round(3.0 * fps);
+  // Boundary penalty in semitone^2 * frames. A sustained 0.5-semitone step
+  // between two 0.5 s notes gains ~11, vibrato-only splits gain far less.
+  const penalty = 0.045 * fps;
+  const dipBonusMax = 0.095 * fps;
 
-  let curFrames: PitchFrame[] = [];
-  let gapCount = 0;
-
-  const flushBlob = () => {
-    if (curFrames.length === 0) return;
-    const startTime = curFrames[0].time;
-    const endTime = curFrames[curFrames.length - 1].time + hopDur;
-    if (endTime - startTime >= minBlobDur) {
-      const midis = curFrames.map((f) => f.midi);
-      const rawMidi = median(midis);
-      const meanEnergy =
-        curFrames.reduce((s, f) => s + f.rms, 0) / curFrames.length;
-      const targetMidi = snapMidiToScale(rawMidi, keyRoot, scale, customNotes);
-      blobs.push({
-        id: nextBlobId(),
-        startTime,
-        endTime,
-        rawMidi,
-        targetMidi,
-        correctionOverride: null,
-        vibratoScaleOverride: null,
-        formantOverride: null,
-        gainDb: 0,
-        meanEnergy,
-      });
+  // Boundary bonus per frame index j (boundary sits before frame j):
+  // deep RMS dip relative to the peaks on both sides = re-articulation.
+  const dipWindow = Math.max(6, Math.round(0.15 * fps));
+  const boundaryBonus = new Float64Array(frames.length);
+  for (let j = 1; j < frames.length; j++) {
+    let peakL = 0;
+    let peakR = 0;
+    for (let k = Math.max(0, j - dipWindow); k < j - 2; k++) {
+      if (frames[k].rms > peakL) peakL = frames[k].rms;
     }
-    curFrames = [];
-    gapCount = 0;
+    for (let k = j + 3; k < Math.min(frames.length, j + dipWindow); k++) {
+      if (frames[k].rms > peakR) peakR = frames[k].rms;
+    }
+    const peak = Math.min(peakL, peakR);
+    if (peak <= 1e-6) continue;
+    const dip = Math.min(frames[j - 1].rms, frames[j].rms);
+    const ratio = dip / peak;
+    if (ratio < 0.5) {
+      const depth = (0.5 - ratio) / 0.5;
+      boundaryBonus[j] = dipBonusMax * depth * depth;
+    }
+  }
+
+  // Voiced runs, bridging only micro-dropouts.
+  const runs: Array<[number, number]> = [];
+  let runStart = -1;
+  let gap = 0;
+  for (let i = 0; i < frames.length; i++) {
+    const voiced = frames[i].voiced && frames[i].midi > 0;
+    if (voiced) {
+      if (runStart === -1) runStart = i;
+      gap = 0;
+    } else if (runStart !== -1) {
+      gap++;
+      if (gap > maxBridgeGap) {
+        runs.push([runStart, i - gap]);
+        runStart = -1;
+        gap = 0;
+      }
+    }
+  }
+  if (runStart !== -1) runs.push([runStart, frames.length - gap]);
+
+  const pushBlob = (segFrames: PitchFrame[]) => {
+    if (segFrames.length === 0) return;
+    const startTime = segFrames[0].time - hopDur * 0.5;
+    const endTime = segFrames[segFrames.length - 1].time + hopDur * 0.5;
+    if (endTime - startTime < 0.035) return;
+    const voiced = segFrames.filter((f) => f.voiced && f.midi > 0);
+    if (voiced.length === 0) return;
+    // Trimmed median: exclude scoop/transition edges, then outliers.
+    const trim =
+      voiced.length >= 16 ? Math.floor(voiced.length * 0.12) : 0;
+    const core = voiced.slice(trim, voiced.length - trim || undefined);
+    const firstMed = median(core.map((f) => f.midi));
+    const inliers = core
+      .map((f) => f.midi)
+      .filter((m) => Math.abs(m - firstMed) <= 0.7);
+    const rawMidi = inliers.length > 0 ? median(inliers) : firstMed;
+    const meanEnergy =
+      segFrames.reduce((s, f) => s + f.rms, 0) / segFrames.length;
+    blobs.push({
+      id: nextBlobId(),
+      startTime,
+      endTime,
+      rawMidi,
+      targetMidi: snapMidiToScale(rawMidi, keyRoot, scale, customNotes),
+      correctionOverride: null,
+      vibratoScaleOverride: null,
+      formantOverride: null,
+      retuneOverride: null,
+      gainDb: 0,
+      meanEnergy,
+    });
   };
 
-  for (let i = 0; i < frames.length; i++) {
-    const f = frames[i];
-    if (!f.voiced || f.midi <= 0) {
-      if (curFrames.length > 0) {
-        gapCount++;
-        if (gapCount > maxGapFrames) {
-          flushBlob();
-        }
-      }
+  for (const [runS, runE] of runs) {
+    const n = runE - runS;
+    if (n <= 0) continue;
+    if (n < minSegFrames) {
+      pushBlob(frames.slice(runS, runE));
       continue;
     }
 
-    gapCount = 0;
-    if (curFrames.length === 0) {
-      curFrames.push(f);
-      continue;
+    // Filled + median-smoothed pitch for the fitting cost (scoop spikes and
+    // bridged dropouts should not dominate the SSE).
+    const filled = new Float64Array(n);
+    let lastMidi = frames[runS].midi;
+    for (let i = 0; i < n; i++) {
+      const f = frames[runS + i];
+      if (f.voiced && f.midi > 0) lastMidi = f.midi;
+      filled[i] = lastMidi;
     }
+    // Back-fill any leading unvoiced (shouldn't happen, run starts voiced).
+    const smoothed = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const lo = Math.max(0, i - 2);
+      const hi = Math.min(n - 1, i + 2);
+      const win: number[] = [];
+      for (let k = lo; k <= hi; k++) win.push(filled[k]);
+      smoothed[i] = median(win);
+    }
+    const prefix = new Float64Array(n + 1);
+    const prefix2 = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) {
+      prefix[i + 1] = prefix[i] + smoothed[i];
+      prefix2[i + 1] = prefix2[i] + smoothed[i] * smoothed[i];
+    }
+    const segCost = (a: number, b: number): number => {
+      const len = b - a;
+      const sum = prefix[b] - prefix[a];
+      return Math.max(0, prefix2[b] - prefix2[a] - (sum * sum) / len);
+    };
 
-    // Compare against recent pitch center of current blob
-    const recent = curFrames.slice(-8).map((x) => x.midi);
-    const center = median(recent);
-    const diff = Math.abs(f.midi - center);
-
-    // Check if next few frames also stay at the new pitch (avoid splitting vibrato spikes)
-    if (diff > 0.85) {
-      let confirmedShift = true;
-      if (i + 1 < frames.length && frames[i + 1].voiced) {
-        if (Math.abs(frames[i + 1].midi - center) <= 0.75) {
-          confirmedShift = false;
+    const dp = new Float64Array(n + 1).fill(Infinity);
+    const back = new Int32Array(n + 1).fill(-1);
+    dp[0] = -penalty; // first segment pays no boundary penalty
+    for (let i = minSegFrames; i <= n; i++) {
+      const jMin = Math.max(0, i - maxSegFrames);
+      for (let j = jMin; j <= i - minSegFrames; j++) {
+        if (!Number.isFinite(dp[j])) continue;
+        if (j > 0 && j < minSegFrames) continue;
+        const bonus = j > 0 ? boundaryBonus[runS + j] : 0;
+        const total = dp[j] + segCost(j, i) + penalty - bonus;
+        if (total < dp[i]) {
+          dp[i] = total;
+          back[i] = j;
         }
       }
-      if (confirmedShift) {
-        flushBlob();
-        curFrames.push(f);
-        continue;
-      }
     }
-
-    curFrames.push(f);
+    if (!Number.isFinite(dp[n]) || back[n] === -1) {
+      pushBlob(frames.slice(runS, runE));
+      continue;
+    }
+    const cuts: number[] = [];
+    for (let i = n; i > 0; i = back[i]) cuts.push(i);
+    cuts.push(0);
+    cuts.reverse();
+    for (let c = 0; c + 1 < cuts.length; c++) {
+      pushBlob(frames.slice(runS + cuts[c], runS + cuts[c + 1]));
+    }
   }
-  flushBlob();
 
-  return blobs;
+  // Absorb tiny transition fragments (< 70 ms) into an adjacent blob with
+  // the same target note; they are scoop onsets, not separate notes.
+  const merged: PitchBlob[] = [];
+  for (const b of blobs) {
+    const prev = merged[merged.length - 1];
+    if (
+      prev &&
+      b.endTime - b.startTime < 0.07 &&
+      b.targetMidi === prev.targetMidi &&
+      b.startTime - prev.endTime < 0.05
+    ) {
+      prev.endTime = b.endTime;
+      continue;
+    }
+    merged.push(b);
+  }
+  for (let i = merged.length - 2; i >= 0; i--) {
+    const b = merged[i];
+    const next = merged[i + 1];
+    if (
+      b.endTime - b.startTime < 0.07 &&
+      b.targetMidi === next.targetMidi &&
+      next.startTime - b.endTime < 0.05
+    ) {
+      next.startTime = b.startTime;
+      merged.splice(i, 1);
+    }
+  }
+  return merged;
 }
 
 export function splitPitchBlob(

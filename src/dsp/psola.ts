@@ -42,6 +42,7 @@ export function compileTargetPitchCurve(
 
   // First pass: compute raw desired delta per frame before retune smoothing
   const desiredDeltas = new Float32Array(n);
+  const frameRetuneMs = new Float32Array(n).fill(settings.retuneSpeedMs);
 
   for (let i = 0; i < n; i++) {
     const f = frames[i];
@@ -75,6 +76,7 @@ export function compileTargetPitchCurve(
       continue;
     }
 
+    if (blob?.retuneOverride != null) frameRetuneMs[i] = blob.retuneOverride;
     const corr = blob?.correctionOverride ?? settings.correction;
     const vibCut = blob?.vibratoScaleOverride ?? settings.vibratoCut;
     const vibScale = 1 - vibCut; // 0 = flattened, 1 = natural, >1 = exaggerated
@@ -115,10 +117,8 @@ export function compileTargetPitchCurve(
     return { targetMidis, formants, gains };
   }
 
-  // Second pass: Retune Speed smoothing on pitch shift delta
-  const tau = Math.max(0, settings.retuneSpeedMs) / 1000;
-  const alpha = tau > 1e-4 ? Math.exp(-hopDur / tau) : 0;
-
+  // Second pass: Retune Speed smoothing on pitch shift delta.
+  // Per-note retuneOverride (range-applied preset) wins over the global value.
   let prevDelta = 0;
   let wasVoiced = false;
 
@@ -130,6 +130,8 @@ export function compileTargetPitchCurve(
       prevDelta = 0;
       continue;
     }
+    const tau = Math.max(0, frameRetuneMs[i]) / 1000;
+    const alpha = tau > 1e-4 ? Math.exp(-hopDur / tau) : 0;
 
     if (!wasVoiced) {
       // At phrase onset: hard-tune snaps immediately if alpha == 0,
