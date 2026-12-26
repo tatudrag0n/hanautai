@@ -165,12 +165,125 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
           correctionOverride: null,
           vibratoScaleOverride: null,
           formantOverride: null,
+          retuneOverride: null,
           gainDb: 0,
         })),
       true,
     );
     onUpdateDrawnPitch(clip.id, () => [], true);
   };
+
+  // Apply a preset to only the given blobs (per-note overrides), leaving the
+  // global settings and every other note untouched. "reset" clears overrides.
+  const applyPresetToBlobs = (blobIds: string[], presetId: string) => {
+    if (!clip || blobIds.length === 0) return;
+    const preset = PITCH_PRESETS.find((p) => p.id === presetId);
+    onUpdateBlobs(
+      clip.id,
+      (blobs) =>
+        blobs.map((b) => {
+          if (!blobIds.includes(b.id)) return b;
+          if (presetId === "reset" || !preset) {
+            return {
+              ...b,
+              correctionOverride: null,
+              vibratoScaleOverride: null,
+              formantOverride: null,
+              retuneOverride: null,
+            };
+          }
+          return {
+            ...b,
+            correctionOverride: preset.patch.correction ?? null,
+            vibratoScaleOverride: preset.patch.vibratoCut ?? null,
+            formantOverride: preset.patch.formantShift ?? null,
+            retuneOverride: preset.patch.retuneSpeedMs ?? null,
+          };
+        }),
+      true,
+    );
+  };
+
+  const handlePresetChip = (presetId: string) => {
+    const preset = PITCH_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    if (selectedBlobIds.length > 0) {
+      applyPresetToBlobs(selectedBlobIds, presetId);
+    } else {
+      onUpdatePitch(preset.patch, { recordHistory: true });
+    }
+  };
+
+  // Pitch-editor keyboard shortcuts (documented in the help modal).
+  // 1/2/3 (tabs), Delete (clip), [ ] (track) are taken by the global handler,
+  // so tools live on Q/W/E/T and range-reset on 0.
+  useEffect(() => {
+    const currentClip = clip;
+    if (simple || !currentClip?.analysis) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setSelectedBlobIds(currentClip.blobs.map((b) => b.id));
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      switch (e.key.toLowerCase()) {
+        case "q":
+          setTool("move");
+          break;
+        case "w":
+          setTool("split");
+          break;
+        case "e":
+          setTool("draw");
+          break;
+        case "t":
+          setTool("reset");
+          break;
+        case "0":
+          if (selectedBlobIds.length > 0) {
+            applyPresetToBlobs(selectedBlobIds, "reset");
+          }
+          break;
+        case "escape":
+          setSelectedBlobIds([]);
+          break;
+        case "arrowup":
+        case "arrowdown": {
+          if (selectedBlobIds.length === 0) return;
+          e.preventDefault();
+          const delta =
+            (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 0.1 : 1);
+          onUpdateBlobs(
+            currentClip.id,
+            (blobs) =>
+              blobs.map((b) =>
+                selectedBlobIds.includes(b.id)
+                  ? { ...b, targetMidi: b.targetMidi + delta }
+                  : b,
+              ),
+            true,
+          );
+          break;
+        }
+        default:
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simple, clip, selectedBlobIds]);
 
   if (!clip) {
     return (
@@ -459,10 +572,14 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
                 key={p.id}
                 type="button"
                 role="option"
-                aria-selected={activePresetId === p.id}
-                className={`preset-chip ${activePresetId === p.id ? "active" : ""}`}
-                title={p.desc}
-                onClick={() => onUpdatePitch(p.patch, { recordHistory: true })}
+                aria-selected={selectedBlobIds.length === 0 && activePresetId === p.id}
+                className={`preset-chip ${selectedBlobIds.length === 0 && activePresetId === p.id ? "active" : ""}`}
+                title={
+                  selectedBlobIds.length > 0
+                    ? `${p.desc}（選択中の${selectedBlobIds.length}ノートだけに適用）`
+                    : `${p.desc}（全体に適用。ノート選択中はその範囲だけ）`
+                }
+                onClick={() => handlePresetChip(p.id)}
               >
                 {p.label}
               </button>
@@ -538,6 +655,9 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
               <span className="inspector-badge">
                 選択: <strong>{midiToName(primaryBlob.targetMidi)}</strong>{" "}
                 <small>(原音ズレ {formatCentsOffset(primaryBlob.rawMidi)})</small>
+                {primaryBlob.correctionOverride !== null && (
+                  <small className="override-badge">範囲プリセット適用中</small>
+                )}
               </span>
               <label className="inline-slider">
                 <span>音量</span>
@@ -600,7 +720,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
             </>
           ) : (
             <span className="hint-text">
-              ノートを上下ドラッグで音程変更 / ダブルクリックでスケール吸着 / Shift+ドラッグでセント微調整
+              上下ドラッグで音程変更 / 右ドラッグで範囲選択してプリセット適用 / ダブルクリックで吸着 / ?キーで操作一覧
             </span>
           )}
         </div>
@@ -695,6 +815,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
         onSplitBlob={(blobId, t) => onSplitBlob(clip.id, blobId, t)}
         onToggleCustomScaleNote={handleToggleScaleNote}
         onSeek={onSeek}
+        onApplyPresetToBlobs={applyPresetToBlobs}
       />
     </div>
   );

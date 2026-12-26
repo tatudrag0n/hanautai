@@ -37,6 +37,8 @@ export interface PitchBlob {
   correctionOverride: number | null;
   vibratoScaleOverride: number | null;
   formantOverride: number | null;
+  /** Per-note retune speed (ms) from a range-applied preset; null/absent = global. */
+  retuneOverride?: number | null;
   gainDb: number;
   meanEnergy: number;
 }

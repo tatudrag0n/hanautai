@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { audioEngine } from "../../audio/audioEngine";
+import { PITCH_PRESETS } from "../../audio/presets";
 import {
   formatCentsOffset,
   isMidiInScale,
@@ -35,6 +36,8 @@ interface PitchEditorCanvasProps {
   onToggleCustomScaleNote?: (pc: number) => void;
   /** 上部ルーラーのクリック/ドラッグで再生位置を移動する */
   onSeek?: (timeSec: number) => void;
+  /** Apply a pitch preset (or "reset") to only the given blobs. */
+  onApplyPresetToBlobs?: (blobIds: string[], presetId: string) => void;
 }
 
 const MIN_MIDI = 24; // C1
@@ -56,6 +59,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
   onSplitBlob,
   onToggleCustomScaleNote,
   onSeek,
+  onApplyPresetToBlobs,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -64,6 +68,8 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
   const [rowH, setRowH] = useState(14); // pixels per semitone
   const [scrollX, setScrollX] = useState(0);
   const [scrollMidiTop, setScrollMidiTop] = useState(76); // top visible MIDI
+  const [rangeSel, setRangeSel] = useState<{ start: number; end: number } | null>(null);
+  const [presetMenu, setPresetMenu] = useState<{ x: number; y: number; blobIds: string[] } | null>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverMidi, setHoverMidi] = useState<number | null>(null);
 
@@ -101,6 +107,10 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
       }
     | {
         mode: "seek";
+      }
+    | {
+        mode: "range";
+        startTime: number;
       }
     | {
         mode: "pan";
@@ -159,6 +169,17 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
       } else {
         void audioEngine.playReferenceTone(midiInt, 0.3);
       }
+      return;
+    }
+
+    // Right-drag: range-select notes, then apply a preset to just that range.
+    if (e.button === 2) {
+      e.preventDefault();
+      setPresetMenu(null);
+      const startTime = xToTime(x) - clip.startTime;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragStateRef.current = { mode: "range", startTime };
+      setRangeSel({ start: startTime, end: startTime });
       return;
     }
 
@@ -307,6 +328,11 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
       return;
     }
 
+    if (ds.mode === "range") {
+      setRangeSel({ start: ds.startTime, end: t });
+      return;
+    }
+
     if (ds.mode === "seek") {
       const rect2 = canvasRef.current?.getBoundingClientRect();
       if (!rect2 || !onSeek) return;
@@ -378,6 +404,36 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       // ignore
+    }
+    if (ds.mode === "range") {
+      const canvas = canvasRef.current;
+      const rect = canvas?.getBoundingClientRect();
+      const endTime = rect
+        ? xToTime(e.clientX - rect.left) - clip.startTime
+        : ds.startTime;
+      const lo = Math.min(ds.startTime, endTime);
+      const hi = Math.max(ds.startTime, endTime);
+      const hit =
+        hi - lo < 0.03
+          ? findBlobAt(ds.startTime, yToMidi(rect ? e.clientY - rect.top : 0))
+          : null;
+      const ids = hit
+        ? [hit.id]
+        : clip.blobs
+            .filter((b) => b.endTime >= lo && b.startTime <= hi)
+            .map((b) => b.id);
+      setRangeSel(null);
+      if (ids.length > 0) {
+        onSelectBlobs(ids);
+        if (rect && onApplyPresetToBlobs) {
+          setPresetMenu({
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top,
+            blobIds: ids,
+          });
+        }
+      }
+      return;
     }
     if (ds.mode === "moveBlob") {
       onUpdateBlobs((b) => [...b], true);
@@ -598,7 +654,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
               ctx.setLineDash([3, 3]);
               ctx.lineWidth = 1;
               ctx.beginPath();
-              ctx.roundRect(drawX, ry, drawW, rowH * 0.84, 5);
+              ctx.roundRect(drawX, ry, drawW, rowH * 0.84, 2);
               ctx.stroke();
               ctx.setLineDash([]);
             }
@@ -614,7 +670,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
             ctx.lineWidth = isSel ? 2 : 1.3;
 
             ctx.beginPath();
-            ctx.roundRect(drawX, by, drawW, bh, 5);
+            ctx.roundRect(drawX, by, drawW, bh, 2);
             ctx.fill();
             ctx.stroke();
 
@@ -625,6 +681,17 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
               ctx.font = "600 10px system-ui, sans-serif";
               ctx.fillText(label, drawX + 5, by - 4);
             }
+          }
+
+          // 4.5 Right-drag range selection overlay
+          if (rangeSel) {
+            const rx1 = timeToX(clip.startTime + Math.min(rangeSel.start, rangeSel.end));
+            const rx2 = timeToX(clip.startTime + Math.max(rangeSel.start, rangeSel.end));
+            ctx.fillStyle = "rgba(56, 189, 248, 0.13)";
+            ctx.fillRect(rx1, 0, Math.max(1, rx2 - rx1), h);
+            ctx.strokeStyle = "#38bdf8";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(rx1 + 0.5, 0.5, Math.max(1, rx2 - rx1) - 1, h - 1);
           }
 
           // 5. Raw Pitch Curve (dashed white/slate)
@@ -805,6 +872,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     hoverTime,
     midiToY,
     pitchSettings,
+    rangeSel,
     rowH,
     scrollMidiTop,
     scrollX,
@@ -900,12 +968,59 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onDoubleClick={handleDoubleClick}
+          onContextMenu={(e) => e.preventDefault()}
           onPointerLeave={() => {
             setHoverTime(null);
             setHoverMidi(null);
           }}
         />
       </div>
+
+      {presetMenu && onApplyPresetToBlobs && (
+        <>
+          <div
+            className="range-menu-backdrop"
+            onPointerDown={() => setPresetMenu(null)}
+          />
+          <div
+            className="range-preset-menu"
+            style={{
+              left: Math.max(4, Math.min(presetMenu.x, (containerRef.current?.clientWidth ?? 400) - 220)),
+              top: Math.max(4, Math.min(presetMenu.y, (containerRef.current?.clientHeight ?? 300) - 320)),
+            }}
+            role="menu"
+            aria-label="選択範囲にプリセットを適用"
+          >
+            <div className="range-preset-head">
+              選択した{presetMenu.blobIds.length}ノートに適用
+            </div>
+            {PITCH_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="range-preset-item"
+                title={p.desc}
+                onClick={() => {
+                  onApplyPresetToBlobs(presetMenu.blobIds, p.id);
+                  setPresetMenu(null);
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="range-preset-item danger"
+              onClick={() => {
+                onApplyPresetToBlobs(presetMenu.blobIds, "reset");
+                setPresetMenu(null);
+              }}
+            >
+              範囲の補正を解除
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 };

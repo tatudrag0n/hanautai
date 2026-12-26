@@ -11,6 +11,7 @@ import {
   Volume2,
   Wand2,
 } from "lucide-react";
+import { audioEngine } from "./audio/audioEngine";
 import { CHANNEL_FX_PRESETS } from "./audio/presets";
 import { FeedbackHost } from "./components/common/FeedbackHost";
 import { GlobalTooltip } from "./components/common/GlobalTooltip";
@@ -90,6 +91,24 @@ export const App: React.FC = () => {
     }
   }, [uiMode]);
   const [consoleHeight, setConsoleHeight] = useState(260);
+  // Mixer (volume faders) can be hidden entirely while pitch-editing;
+  // pro mode defaults to hidden, simple mode keeps the split view.
+  const [consoleHidden, setConsoleHidden] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem("hanautai-console-hidden");
+      if (saved !== null) return saved === "1";
+      return localStorage.getItem("hanautai-ui-mode") === "pro";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("hanautai-console-hidden", consoleHidden ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, [consoleHidden]);
   const [pitchSheet, setPitchSheet] = useState(false);
 
   // モバイル用ボトムシート: 開閉状態を html のクラスへ反映（CSS 側でスライド）
@@ -317,6 +336,19 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (k === "v") {
+        e.preventDefault();
+        setConsoleHidden((v) => !v);
+        return;
+      }
+
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        const step = (e.shiftKey ? 1 : 5) * (e.key === "ArrowRight" ? 1 : -1);
+        seekTransport(Math.max(0, audioEngine.getPlayheadTime() + step));
+        return;
+      }
+
       if (!simple && (k === "1" || k === "2" || k === "3")) {
         e.preventDefault();
         setConsoleExpanded(false);
@@ -500,6 +532,18 @@ export const App: React.FC = () => {
             <span>タイムライン</span>
           </button>
           )}
+          <button
+            type="button"
+            className={`nav-tab ${consoleExpanded ? "active" : ""}`}
+            onClick={() => {
+              setConsoleHidden(false);
+              setConsoleExpanded(true);
+            }}
+            title="ミキサー（音量フェーダー）を全画面で開く"
+          >
+            <Volume2 size={14} />
+            <span>ミキサー</span>
+          </button>
         </div>
 
         {/* Compact Active Track Switcher (Never Overflows) */}
@@ -572,16 +616,26 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="mini-btn"
-            onClick={() => setConsoleExpanded((v) => !v)}
-            title="ミキサーコンソールの表示サイズを切り替え"
+            onClick={() => {
+              if (consoleExpanded) {
+                setConsoleExpanded(false);
+              } else {
+                setConsoleHidden((v) => !v);
+              }
+            }}
+            title="ミキサー（音量フェーダー）の表示/非表示を切り替え (Vキー)"
           >
             {consoleExpanded ? (
               <>
                 <ChevronDown size={13} /> 分割表示
               </>
+            ) : consoleHidden ? (
+              <>
+                <ChevronUp size={13} /> ミキサー表示
+              </>
             ) : (
               <>
-                <ChevronUp size={13} /> ミキサー拡大
+                <ChevronDown size={13} /> ミキサー非表示
               </>
             )}
           </button>
@@ -756,7 +810,7 @@ export const App: React.FC = () => {
           </section>
         )}
 
-        {!consoleExpanded && (
+        {!consoleExpanded && !consoleHidden && (
           <div
             className="deck-splitter"
             onPointerDown={handleSplitterDown}
@@ -766,7 +820,8 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* Bottom Mixing Console */}
+        {/* Bottom Mixing Console (hideable while pitch-editing) */}
+        {(consoleExpanded || !consoleHidden) && (
         <section
           className={`bottom-console ${consoleExpanded ? "expanded" : ""}`}
           style={consoleExpanded ? undefined : { height: consoleHeight }}
@@ -796,6 +851,7 @@ export const App: React.FC = () => {
             simple={simple}
           />
         </section>
+        )}
       </main>
 
       {/* Mobile bottom navigation (phones only, shown via CSS) */}
