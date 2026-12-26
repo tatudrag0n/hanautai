@@ -11,7 +11,7 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/mcp", "/api/agent/*"]
+    "run_worker_first": ["/mcp", "/api/agent/*", "/.well-known/oauth-*"]
   },
   "durable_objects": {
     "bindings": [

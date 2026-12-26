@@ -281,3 +281,80 @@ describe("project ops", () => {
     expect(project.bpm).toBe(120);
   });
 });
+
+describe("strict schemas and no-op detection", () => {
+  it("rejects unknown keys at every level", () => {
+    expect(() =>
+      parseToolArgs("set_track_mixer", { trackId: "t1", patch: { pan: 0 }, extra: 1 }),
+    ).toThrow();
+    expect(() =>
+      parseToolArgs("set_track_mixer", { trackId: "t1", patch: { pann: 0 } }),
+    ).toThrow();
+    expect(() =>
+      parseToolArgs("get_project_overview", { verbose: true }),
+    ).toThrow();
+    expect(() =>
+      parseToolArgs("apply_reference_notes", {
+        trackId: "t1",
+        notes: [{ startTime: 0, endTime: 1, midi: 60, velocity: 90 }],
+      }),
+    ).toThrow();
+  });
+
+  it("rejects empty patches", () => {
+    expect(() =>
+      parseToolArgs("set_track_mixer", { trackId: "t1", patch: {} }),
+    ).toThrow(/empty/);
+    expect(() => parseToolArgs("set_project", { patch: {} })).toThrow(/empty/);
+    expect(() =>
+      parseToolArgs("set_pitch_settings", { trackId: "t1", patch: {} }),
+    ).toThrow(/empty/);
+    expect(() =>
+      parseToolArgs("set_space_and_master", { space: {} }),
+    ).toThrow(/empty/);
+    expect(() =>
+      parseToolArgs("set_track_fx", { trackId: "t1", eq: {} }),
+    ).toThrow(/empty/);
+  });
+
+  it("splitAtTime is exclusive with other edits", () => {
+    expect(() =>
+      parseToolArgs("edit_notes", {
+        trackId: "t1",
+        blobIds: ["b1"],
+        splitAtTime: 0.5,
+        transposeSemitones: 2,
+      }),
+    ).toThrow(/exclusive/);
+    expect(
+      parseToolArgs("edit_notes", {
+        trackId: "t1",
+        blobIds: ["b1"],
+        splitAtTime: 0.5,
+      }),
+    ).toBeTruthy();
+  });
+
+  it("no-op edits report changed:false and return the original project", () => {
+    const project = makeProject();
+    const outcome = applyProjectOp(
+      project,
+      "set_track_mixer",
+      { trackId: "t1", patch: { pan: 0, volumeDb: 0 } },
+      ctx,
+    );
+    expect(outcome.changed).toBe(false);
+    expect(outcome.result.changed).toBe(false);
+    expect(outcome.project).toBe(project);
+    expect(outcome.reprocessTrackIds).toEqual([]);
+
+    const real = applyProjectOp(
+      project,
+      "set_track_mixer",
+      { trackId: "t1", patch: { pan: 0.25 } },
+      ctx,
+    );
+    expect(real.changed).toBe(true);
+    expect(real.result.changed).toBe(true);
+  });
+});

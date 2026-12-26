@@ -76,22 +76,93 @@ describe("normalizeReferenceNotes", () => {
 });
 
 describe("alignBlobsToReferenceNotes", () => {
-  it("maps by maximum overlap with proportional time scaling", () => {
-    // Reference is 8s long, clip is 4s: scale 0.5.
+  it("default timeScale is 1 (same timeline), no implicit stretching", () => {
+    // Reference is 8s long, clip is 4s. Without an explicit timeScale the
+    // reference keeps its own timeline: only the first two notes overlap.
     const { blobs, stats } = alignBlobsToReferenceNotes(
       targetBlobs,
       [
-        { startTime: 0, endTime: 2, midi: 67 },
-        { startTime: 2, endTime: 4, midi: 69 },
-        { startTime: 4, endTime: 6, midi: 71 },
-        { startTime: 6, endTime: 8, midi: 72 },
+        { startTime: 0, endTime: 2, midi: 60 },
+        { startTime: 2, endTime: 4, midi: 62 },
+        { startTime: 4, endTime: 6, midi: 64 },
+        { startTime: 6, endTime: 8, midi: 65 },
       ],
       { clipDuration: 4, pitch },
+    );
+    expect(stats.timeScaleApplied).toBe(1);
+    expect(stats.matched).toBe(4);
+    // b1/b2 overlap the 0..2s note longest (tie -> first), b3/b4 the 2..4s.
+    expect(blobs.map((b) => b.targetMidi)).toEqual([60, 60, 62, 62]);
+  });
+
+  it("proportional scaling only when explicitly requested", () => {
+    const { blobs, stats } = alignBlobsToReferenceNotes(
+      targetBlobs,
+      [
+        { startTime: 0, endTime: 2, midi: 60 },
+        { startTime: 2, endTime: 4, midi: 62 },
+        { startTime: 4, endTime: 6, midi: 64 },
+        { startTime: 6, endTime: 8, midi: 65 },
+      ],
+      { clipDuration: 4, timeScale: "proportional", pitch },
     );
     expect(stats.timeScaleApplied).toBe(0.5);
     expect(stats.matched).toBe(4);
     expect(stats.unmatched).toBe(0);
-    expect(blobs.map((b) => b.targetMidi)).toEqual([67, 69, 71, 72]);
+    expect(blobs.map((b) => b.targetMidi)).toEqual([60, 62, 64, 65]);
+  });
+
+  it("folds reference pitch class to the octave nearest rawMidi", () => {
+    // Reference transcribed an octave up: 72/74/76/77 over raw 60..65.
+    const { blobs } = alignBlobsToReferenceNotes(
+      targetBlobs,
+      [
+        { startTime: 0, endTime: 1, midi: 72 },
+        { startTime: 1, endTime: 2, midi: 74 },
+        { startTime: 2, endTime: 3, midi: 76 },
+        { startTime: 3, endTime: 4, midi: 77 },
+      ],
+      { clipDuration: 4, pitch },
+    );
+    expect(blobs.map((b) => b.targetMidi)).toEqual([60, 62, 64, 65]);
+  });
+
+  it("harmony mode uses one global octave offset, preserving intervals", () => {
+    // Harmony a third above lead but transcribed an octave up (76/79/81/83
+    // over raw 60.4/62.3/64.45/65.1): median diff ~16 -> offset 12, so the
+    // line lands at 64/67/69/71 as a whole instead of folding per note.
+    const { blobs, stats } = alignBlobsToReferenceNotes(
+      targetBlobs,
+      [
+        { startTime: 0, endTime: 1, midi: 76 },
+        { startTime: 1, endTime: 2, midi: 79 },
+        { startTime: 2, endTime: 3, midi: 81 },
+        { startTime: 3, endTime: 4, midi: 83 },
+      ],
+      { clipDuration: 4, pitch, octaveMode: "globalOffset" },
+    );
+    expect(stats.octaveOffsetSemitones).toBe(12);
+    expect(blobs.map((b) => b.targetMidi)).toEqual([64, 67, 69, 71]);
+  });
+
+  it("snapToScale defaults to false (chromatic reference kept)", () => {
+    const { blobs } = alignBlobsToReferenceNotes(
+      [blob("b1", 0, 1, 61.2, 61)],
+      [{ startTime: 0, endTime: 1, midi: 61 }],
+      { clipDuration: 1, pitch },
+    );
+    expect(blobs[0].targetMidi).toBe(61);
+  });
+
+  it("muteUnmatched silences blobs without reference overlap", () => {
+    const { blobs, stats } = alignBlobsToReferenceNotes(
+      targetBlobs,
+      [{ startTime: 0, endTime: 1, midi: 64 }],
+      { clipDuration: 4, pitch, octaveMode: "globalOffset", muteUnmatched: true },
+    );
+    expect(stats.matched).toBe(1);
+    expect(blobs[0].gainDb).toBe(0);
+    expect(blobs.slice(1).map((b) => b.gainDb)).toEqual([-60, -60, -60]);
   });
 
   it("honors explicit timeScale and offset; unmatched keep targets", () => {

@@ -4,6 +4,7 @@ import {
   TOOL_SCHEMAS,
   applyBatchSchema,
 } from "../src/agent/toolSchemas";
+import { RateLimiter, clientIp } from "./ratelimit";
 import { AgentRoom } from "./room";
 import {
   WS_SUBPROTOCOL,
@@ -48,7 +49,40 @@ const MCP_INSTRUCTIONS = [
 function jsonError(status: number, message: string): Response {
   return Response.json(
     { error: message },
-    { status, headers: { "cache-control": "no-store" } },
+    {
+      status,
+      headers: {
+        "cache-control": "no-store",
+        ...(status === 401
+          ? { "www-authenticate": 'Bearer realm="hanautai-mcp"' }
+          : {}),
+      },
+    },
+  );
+}
+
+// Per-IP abuse damping, checked before any Durable Object is touched so
+// token floods cannot create rooms or burn free-tier DO quota. Generous
+// for a real agent (tool calls are serialized in the tab anyway).
+const mcpLimiter = new RateLimiter(240, 60_000);
+const stateLimiter = new RateLimiter(60, 60_000);
+const wsLimiter = new RateLimiter(60, 60_000);
+
+function rateLimited(
+  limiter: RateLimiter,
+  request: Request,
+): Response | null {
+  const { allowed, retryAfterSec } = limiter.check(clientIp(request));
+  if (allowed) return null;
+  return Response.json(
+    { error: "rate limit exceeded; slow down" },
+    {
+      status: 429,
+      headers: {
+        "cache-control": "no-store",
+        "retry-after": String(retryAfterSec),
+      },
+    },
   );
 }
 
@@ -68,6 +102,13 @@ async function roomStub(env: Env, token: string) {
 }
 
 async function handleMcp(request: Request, env: Env): Promise<Response> {
+  const limited = rateLimited(mcpLimiter, request);
+  if (limited) return limited;
+  // DNS-rebinding guard: browsers must be same-origin; non-browser MCP
+  // clients send no Origin and are authenticated by the bearer token.
+  if (!sameOrigin(request)) {
+    return jsonError(403, "cross-origin request rejected");
+  }
   const token = bearerToken(request);
   if (!isValidToken(token)) {
     return jsonError(
@@ -160,6 +201,8 @@ async function handleMcp(request: Request, env: Env): Promise<Response> {
 }
 
 async function handleAgentState(request: Request, env: Env): Promise<Response> {
+  const limited = rateLimited(stateLimiter, request);
+  if (limited) return limited;
   if (!sameOrigin(request)) return jsonError(403, "cross-origin request rejected");
   const token = bearerToken(request);
   if (!isValidToken(token)) return jsonError(401, "invalid pairing token");
@@ -186,6 +229,8 @@ async function handleAgentState(request: Request, env: Env): Promise<Response> {
 }
 
 async function handleAgentWs(request: Request, env: Env): Promise<Response> {
+  const limited = rateLimited(wsLimiter, request);
+  if (limited) return limited;
   if (!sameOrigin(request)) return jsonError(403, "cross-origin request rejected");
   const token = wsToken(request);
   if (!isValidToken(token)) return jsonError(401, "invalid pairing token");
@@ -220,6 +265,12 @@ export default {
       return handleAgentWs(request, env);
     }
     if (url.pathname.startsWith("/api/agent/")) {
+      return jsonError(404, "not found");
+    }
+    // No OAuth authorization server here (bearer pairing token only);
+    // answer 404 instead of the SPA fallback so MCP clients do not try
+    // to start an OAuth flow against HTML.
+    if (url.pathname.startsWith("/.well-known/oauth-")) {
       return jsonError(404, "not found");
     }
     return env.ASSETS.fetch(request);

@@ -63,7 +63,8 @@ export function compileTargetPitchCurve(
         : null;
 
     if (blob) {
-      gains[i] = Math.pow(10, Math.max(-24, Math.min(18, blob.gainDb)) / 20);
+      // -60 dB floor so agent-muted notes (gainDb -60) are effectively silent.
+      gains[i] = Math.pow(10, Math.max(-60, Math.min(18, blob.gainDb)) / 20);
       formants[i] = blob.formantOverride ?? settings.formantShift;
     } else {
       formants[i] = settings.formantShift;

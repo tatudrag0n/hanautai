@@ -67,6 +67,9 @@ export type AgentLogEntry = {
   detail: string;
 };
 
+/** Play must not hang the queue when autoplay policy blocks ctx.resume(). */
+export const PLAY_TIMEOUT_MS = 2000;
+
 const READ_TOOLS = new Set<ToolName>([
   "get_project_overview",
   "get_track",
@@ -79,6 +82,8 @@ const READ_TOOLS = new Set<ToolName>([
 export class AgentExecutor {
   private queue: Promise<unknown> = Promise.resolve();
   private cancelled = new Set<string>();
+  /** Bumped by cancelPending(); queued calls from older epochs never run. */
+  private epoch = 0;
 
   constructor(
     private getApi: () => AgentStoreApi,
@@ -91,6 +96,15 @@ export class AgentExecutor {
   }
 
   /**
+   * Drop every queued (not yet started) call — used when the connection is
+   * disabled/revoked so stale edits cannot land after the user cut access.
+   * A call already executing synchronously cannot be aborted.
+   */
+  cancelPending(): void {
+    this.epoch++;
+  }
+
+  /**
    * Run one tool call, serialized with every other call so snapshots never
    * go stale mid-edit. Returns a JSON-able result; throws Error on failure.
    */
@@ -98,11 +112,23 @@ export class AgentExecutor {
     requestId: string,
     tool: string,
     rawArgs: unknown,
+    deadlineMs?: number,
   ): Promise<Record<string, unknown>> {
+    const epoch = this.epoch;
     const run = this.queue.then(async () => {
+      if (epoch !== this.epoch) {
+        throw new AgentToolError(
+          "Agent connection was disabled before this call ran. Nothing was applied.",
+        );
+      }
       if (this.cancelled.delete(requestId)) {
         throw new AgentToolError(
           "Request was cancelled before execution (relay timeout). Nothing was applied.",
+        );
+      }
+      if (deadlineMs !== undefined && Date.now() > deadlineMs) {
+        throw new AgentToolError(
+          "Request deadline passed while queued; not executed. Nothing was applied.",
         );
       }
       const started = Date.now();
@@ -139,6 +165,14 @@ export class AgentExecutor {
       selectedTrackId: api.selectedTrackId,
       selectedClipId: api.selectedClipId,
     };
+
+    // While the human is recording, only reads and view moves are allowed;
+    // an edit/transport change mid-take would corrupt the recording flow.
+    if (api.isRecording && !READ_TOOLS.has(tool) && tool !== "select_and_view") {
+      throw new AgentToolError(
+        "録音中はエージェント編集できません (recording in progress; only read tools and select_and_view are allowed until the take ends).",
+      );
+    }
 
     if (READ_TOOLS.has(tool)) {
       switch (tool) {
@@ -223,16 +257,37 @@ export class AgentExecutor {
           api.setConsoleExpanded(false);
           api.setTopTab("effects");
         }
+        const fresh = this.getApi();
         return {
-          selectedTrackId: trackId ?? api.selectedTrackId,
-          selectedClipId: a.clipId ?? api.selectedClipId,
-          tab: a.tab ?? (a.fxModule ? "effects" : api.topTab),
+          selectedTrackId: fresh.selectedTrackId,
+          selectedClipId: fresh.selectedClipId,
+          tab: fresh.topTab,
         };
       }
       case "transport": {
         const a = args as ToolArgs<"transport">;
         if (a.action === "play") {
-          await api.playTransport(a.timeSec);
+          // ctx.resume() can stay pending forever under autoplay policy;
+          // never let it stall the serialized queue.
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([
+              api.playTransport(a.timeSec),
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                  () =>
+                    reject(
+                      new AgentToolError(
+                        "再生を開始できませんでした。ブラウザの自動再生ブロックの可能性があります。HanautAIの画面を一度クリックしてから再試行してください。",
+                      ),
+                    ),
+                  PLAY_TIMEOUT_MS,
+                );
+              }),
+            ]);
+          } finally {
+            if (timer !== undefined) clearTimeout(timer);
+          }
         } else if (a.action === "pause") {
           api.pauseTransport();
         } else if (a.action === "stop") {
@@ -240,22 +295,42 @@ export class AgentExecutor {
         } else {
           api.seekTransport(a.timeSec ?? 0);
         }
+        const fresh = this.getApi();
         return {
           action: a.action,
-          isPlaying: a.action === "play",
+          // playTransport resolves only once playback started; pause/stop
+          // are synchronous. Seek keeps whatever state was current.
+          isPlaying:
+            a.action === "play"
+              ? true
+              : a.action === "seek"
+                ? fresh.isPlaying
+                : false,
           playheadTime:
-            a.action === "seek" || (a.action === "play" && a.timeSec !== undefined)
-              ? (a.timeSec ?? 0)
-              : Math.round(audioEngine.getPlayheadTime() * 1000) / 1000,
+            Math.round(audioEngine.getPlayheadTime() * 1000) / 1000,
         };
       }
       case "undo": {
         const did = api.undo();
-        return { undone: did, canUndo: did ? api.canUndo : false, canRedo: did || api.canRedo };
+        const fresh = this.getApi();
+        return {
+          undone: did,
+          canUndo: fresh.canUndo,
+          canRedo: fresh.canRedo,
+          trackCount: fresh.project.tracks.length,
+          selectedTrackId: fresh.selectedTrackId,
+        };
       }
       case "redo": {
         const did = api.redo();
-        return { redone: did, canUndo: did || api.canUndo, canRedo: did ? api.canRedo : false };
+        const fresh = this.getApi();
+        return {
+          redone: did,
+          canUndo: fresh.canUndo,
+          canRedo: fresh.canRedo,
+          trackCount: fresh.project.tracks.length,
+          selectedTrackId: fresh.selectedTrackId,
+        };
       }
       default:
         throw new AgentToolError(`Tool "${tool}" is not implemented.`);

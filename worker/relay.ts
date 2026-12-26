@@ -20,6 +20,10 @@ export class PendingRequests<T> {
     return this.pending.size;
   }
 
+  get capacity(): number {
+    return this.maxConcurrent;
+  }
+
   /**
    * Register a pending request. `onTimeout` runs when the deadline passes
    * (used to tell the tab to skip the call if it has not started).
@@ -124,4 +128,66 @@ export function nextRoomState(
   if (current === "revoked") return "revoked";
   if (action === "revoke") return "revoked";
   return action === "enable" ? "enabled" : "disabled";
+}
+
+export interface ToolCallMessage {
+  type: "tool_call";
+  id: string;
+  tool: string;
+  args: unknown;
+  /** Server-clock deadline; the tab must not start the call after this. */
+  deadline: number;
+  /** Server clock at send time, for client clock-offset correction. */
+  serverNow: number;
+}
+
+/**
+ * Forward one tool call to the target tab. The concurrency cap is checked
+ * BEFORE anything is sent: an over-cap call is rejected without the tab
+ * ever seeing it (previously the tab executed calls the relay had already
+ * rejected, so edits landed despite the error response).
+ */
+export function dispatchToolCall<T>(
+  pending: PendingRequests<T>,
+  options: {
+    id: string;
+    socketId: string;
+    tool: string;
+    args: unknown;
+    timeoutMs: number;
+    now?: number;
+    send: (message: ToolCallMessage) => void;
+    sendCancel: (id: string) => void;
+  },
+): { ok: true; promise: Promise<T> } | { ok: false; error: string } {
+  if (pending.size >= pending.capacity) {
+    return {
+      ok: false,
+      error:
+        "Too many concurrent agent tool calls; wait for the current edit to finish.",
+    };
+  }
+  const now = options.now ?? Date.now();
+  const promise = pending.add(
+    options.id,
+    options.socketId,
+    options.timeoutMs,
+    () => options.sendCancel(options.id),
+  );
+  try {
+    options.send({
+      type: "tool_call",
+      id: options.id,
+      tool: options.tool,
+      args: options.args ?? {},
+      deadline: now + options.timeoutMs,
+      serverNow: now,
+    });
+  } catch {
+    pending.fail(
+      options.id,
+      new Error("HanautAI tab disconnected before the tool call could be sent."),
+    );
+  }
+  return { ok: true, promise };
 }

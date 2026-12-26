@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Bot, Check, Copy, RefreshCw, X } from "lucide-react";
+import { Bot, Check, Copy, Eye, EyeOff, RefreshCw, X } from "lucide-react";
 import {
   mcpConfigSnippets,
   type AgentConnection,
@@ -23,6 +23,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ connection, onClose }) =
   const [copied, setCopied] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Token and snippets stay masked until explicitly revealed (screen-share safe).
+  const [revealed, setRevealed] = useState(false);
   const { token, enabled, status, isTargetTab, tabCount, log, lastError } =
     connection;
   const snippets = token
@@ -116,7 +118,18 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ connection, onClose }) =
                   接続トークン（秘密情報。共有しないでください）
                 </span>
                 <div className="agent-copy-row">
-                  <code className="agent-token">{token}</code>
+                  <code className="agent-token">
+                    {revealed ? token : `hna_${"•".repeat(24)}${token.slice(-4)}`}
+                  </code>
+                  <button
+                    type="button"
+                    className="t-btn"
+                    onClick={() => setRevealed((v) => !v)}
+                    aria-label={revealed ? "トークンを隠す" : "トークンを表示"}
+                  >
+                    {revealed ? <EyeOff size={13} /> : <Eye size={13} />}
+                    {revealed ? "隠す" : "表示"}
+                  </button>
                   <button
                     type="button"
                     className="t-btn"
@@ -142,18 +155,21 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ connection, onClose }) =
                   <SnippetBlock
                     label="汎用MCP設定（JSON）"
                     text={snippets.generic}
+                    displayText={revealed ? snippets.generic : snippets.generic.replaceAll(token, "hna_••••••••")}
                     copied={copied === "generic"}
                     onCopy={() => void copy("generic", snippets.generic)}
                   />
                   <SnippetBlock
                     label="Claude Code"
                     text={snippets.claudeCode}
+                    displayText={revealed ? snippets.claudeCode : snippets.claudeCode.replaceAll(token, "hna_••••••••")}
                     copied={copied === "claude"}
                     onCopy={() => void copy("claude", snippets.claudeCode)}
                   />
                   <SnippetBlock
                     label="Codex（config.toml）"
                     text={snippets.codex}
+                    displayText={revealed ? snippets.codex : snippets.codex.replaceAll(token, "hna_••••••••")}
                     copied={copied === "codex"}
                     onCopy={() => void copy("codex", snippets.codex)}
                   />
@@ -198,9 +214,10 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({ connection, onClose }) =
 const SnippetBlock: React.FC<{
   label: string;
   text: string;
+  displayText?: string;
   copied: boolean;
   onCopy: () => void;
-}> = ({ label, text, copied, onCopy }) => (
+}> = ({ label, text, displayText, copied, onCopy }) => (
   <div className="agent-field">
     <div className="agent-snippet-head">
       <span className="agent-field-label">{label}</span>
@@ -208,6 +225,6 @@ const SnippetBlock: React.FC<{
         {copied ? <Check size={13} /> : <Copy size={13} />} コピー
       </button>
     </div>
-    <pre className="agent-snippet">{text}</pre>
+    <pre className="agent-snippet">{displayText ?? text}</pre>
   </div>
 );

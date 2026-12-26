@@ -57,10 +57,23 @@ export function generatePairingToken(): string {
   return `hna_${base64url}`;
 }
 
+type AgentRoomState = "unknown" | "enabled" | "disabled" | "revoked";
+
+const EXPECTED_STATE: Record<"enable" | "disable" | "revoke", AgentRoomState> = {
+  enable: "enabled",
+  disable: "disabled",
+  revoke: "revoked",
+};
+
+/**
+ * POST a state transition and verify the room actually reached the expected
+ * state (a revoked token answers 409/state:"revoked" to enable attempts —
+ * never report success from the HTTP status alone).
+ */
 async function postAgentState(
   token: string,
   action: "enable" | "disable" | "revoke",
-): Promise<void> {
+): Promise<AgentRoomState> {
   const res = await fetch("/api/agent/state", {
     method: "POST",
     headers: {
@@ -69,12 +82,28 @@ async function postAgentState(
     },
     body: JSON.stringify({ action }),
   });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? `agent state request failed (${res.status})`);
+  const body = (await res.json().catch(() => null)) as {
+    state?: AgentRoomState;
+    error?: string;
+  } | null;
+  // disable/revoke of a never-enabled (or already cleaned-up) room answers
+  // state:"unknown" and stores nothing; that token is already dead, which
+  // is exactly what the caller wanted.
+  if (res.ok && action !== "enable" && body?.state === "unknown") {
+    return "unknown";
   }
+  if (!res.ok || body?.state !== EXPECTED_STATE[action]) {
+    if (body?.state === "revoked") {
+      throw new Error(
+        "このトークンは失効しています。接続パネルでトークンを再発行してください。",
+      );
+    }
+    throw new Error(
+      body?.error ??
+        `agent state request failed (${res.status}, state=${body?.state ?? "?"})`,
+    );
+  }
+  return body.state;
 }
 
 export function useAgentConnection(
@@ -108,16 +137,37 @@ export function useAgentConnection(
   const executorRef = useRef<Promise<AgentExecutor> | null>(null);
   const getExecutor = useCallback((): Promise<AgentExecutor> => {
     if (!executorRef.current) {
-      executorRef.current = import("./executor").then(
-        ({ AgentExecutor }) =>
-          new AgentExecutor(() => getApiRef.current(), (entry) => {
-            setLog((prev) =>
-              [{ ...entry, id: logIdRef.current++ }, ...prev].slice(0, MAX_LOG),
-            );
-          }),
-      );
+      executorRef.current = import("./executor")
+        .then(
+          ({ AgentExecutor }) =>
+            new AgentExecutor(() => getApiRef.current(), (entry) => {
+              setLog((prev) =>
+                [{ ...entry, id: logIdRef.current++ }, ...prev].slice(0, MAX_LOG),
+              );
+            }),
+        )
+        .catch((err: unknown) => {
+          // Do not cache a failed chunk load; the next call retries.
+          executorRef.current = null;
+          throw err;
+        });
     }
     return executorRef.current;
+  }, []);
+
+  // Keep token/enabled in sync when another tab rotates or toggles.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== TOKEN_KEY && event.key !== ENABLED_KEY) return;
+      try {
+        setToken(localStorage.getItem(TOKEN_KEY));
+        setEnabledState(localStorage.getItem(ENABLED_KEY) === "1");
+      } catch {
+        // storage unavailable
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   // WebSocket lifecycle: connect only while enabled with a token.
@@ -165,6 +215,8 @@ export function useAgentConnection(
           isTarget?: boolean;
           tabCount?: number;
           reason?: string;
+          deadline?: number;
+          serverNow?: number;
         };
         try {
           msg = JSON.parse(event.data);
@@ -177,6 +229,10 @@ export function useAgentConnection(
           return;
         }
         if (msg.type === "room_closed") {
+          // Access was cut server-side: queued edits must not land.
+          void getExecutor()
+            .then((ex) => ex.cancelPending())
+            .catch(() => undefined);
           setLastError(
             msg.reason === "revoked"
               ? "トークンが再発行されたため、この接続は失効しました"
@@ -191,8 +247,15 @@ export function useAgentConnection(
         }
         if (msg.type === "tool_call" && msg.id && msg.tool) {
           const { id, tool, args } = msg;
+          // Convert the server deadline into local time using the clock
+          // offset observed on receipt, so a skewed client clock cannot
+          // extend or shorten the window.
+          const deadlineMs =
+            typeof msg.deadline === "number" && typeof msg.serverNow === "number"
+              ? msg.deadline - (msg.serverNow - Date.now())
+              : undefined;
           getExecutor()
-            .then((ex) => ex.execute(id, tool, args))
+            .then((ex) => ex.execute(id, tool, args, deadlineMs))
             .then((result) => {
               if (ws?.readyState === WebSocket.OPEN) {
                 ws.send(
@@ -273,15 +336,27 @@ export function useAgentConnection(
   }, [persist]);
 
   const rotateToken = useCallback(async () => {
-    const next = generatePairingToken();
-    await postAgentState(next, "enable");
     const old = token;
-    persist(next, true);
-    setLastError(null);
-    if (old && old !== next) {
-      // Revoke after switching so the old token dies immediately, including
-      // any sockets still attached to the old room.
-      await postAgentState(old, "revoke").catch(() => undefined);
+    // Revoke the old token FIRST and only switch after it succeeds: if the
+    // revoke fails, the panel keeps showing the old token and the error,
+    // instead of silently leaving a live old token behind.
+    if (old) {
+      await postAgentState(old, "revoke");
+    }
+    const next = generatePairingToken();
+    try {
+      await postAgentState(next, "enable");
+      persist(next, true);
+      setLastError(null);
+    } catch (err) {
+      // Old token is already dead; still switch so the user is not left
+      // holding a revoked token. The connect effect retries enable.
+      persist(next, true);
+      setLastError(
+        `旧トークンは失効しましたが、新トークンの有効化に失敗しました: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
     }
   }, [persist, token]);
 
@@ -289,10 +364,15 @@ export function useAgentConnection(
     async (nextEnabled: boolean) => {
       if (!token) return;
       await postAgentState(token, nextEnabled ? "enable" : "disable");
+      if (!nextEnabled) {
+        void getExecutor()
+          .then((ex) => ex.cancelPending())
+          .catch(() => undefined);
+      }
       persist(token, nextEnabled);
       setLastError(null);
     },
-    [persist, token],
+    [persist, token, getExecutor],
   );
 
   return {

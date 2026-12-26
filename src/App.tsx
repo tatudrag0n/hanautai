@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   Activity,
   AlignLeft,
@@ -196,7 +197,12 @@ export const App: React.FC = () => {
   } = store;
 
 
-  // AIエージェント（MCP）接続: 最新のstoreをref経由でエグゼキュータへ渡す
+  // AIエージェント（MCP）接続: 最新のstoreをref経由でエグゼキュータへ渡す。
+  // Mutating calls are wrapped in flushSync: the executor queue advances on
+  // microtasks, so without a synchronous re-render the next tool call would
+  // read a stale storeRef snapshot and overwrite the previous edit
+  // (e.g. parallel pan+volume calls losing one side, or an add_track id
+  // being unknown to the immediately following call).
   const storeRef = useRef(store);
   storeRef.current = store;
   const agentConnection = useAgentConnection((): AgentStoreApi => {
@@ -210,19 +216,23 @@ export const App: React.FC = () => {
       isRecording: st.isRecording,
       canUndo: st.canUndo,
       canRedo: st.canRedo,
-      commitAgentProject: st.commitAgentProject,
-      setSelectedTrackId: st.setSelectedTrackId,
-      setSelectedClipId: st.setSelectedClipId,
-      setTopTab: st.setTopTab,
-      setActiveFxModule: st.setActiveFxModule,
-      setConsoleExpanded: st.setConsoleExpanded,
-      undo: st.undo,
-      redo: st.redo,
+      commitAgentProject: (next, options) =>
+        flushSync(() => st.commitAgentProject(next, options)),
+      setSelectedTrackId: (id) => flushSync(() => st.setSelectedTrackId(id)),
+      setSelectedClipId: (id) => flushSync(() => st.setSelectedClipId(id)),
+      setTopTab: (tab) => flushSync(() => st.setTopTab(tab)),
+      setActiveFxModule: (module) =>
+        flushSync(() => st.setActiveFxModule(module)),
+      setConsoleExpanded: (expanded) =>
+        flushSync(() => st.setConsoleExpanded(expanded)),
+      undo: () => flushSync(() => st.undo()),
+      redo: () => flushSync(() => st.redo()),
       playTransport: st.playTransport,
-      pauseTransport: st.pauseTransport,
-      stopTransport: st.stopTransport,
+      pauseTransport: () => flushSync(() => st.pauseTransport()),
+      stopTransport: () => flushSync(() => st.stopTransport()),
       seekTransport: st.seekTransport,
-      setStatusMessage: st.setStatusMessage,
+      setStatusMessage: (message) =>
+        flushSync(() => st.setStatusMessage(message)),
     };
   });
 

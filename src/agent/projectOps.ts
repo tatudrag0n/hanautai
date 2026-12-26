@@ -473,8 +473,58 @@ function processedClipCopy(
   };
 }
 
-/** Apply one batchable mutation to a draft project. Throws AgentToolError. */
+/** Structural equality for change detection (typed arrays by value). */
+export function projectsEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return false;
+  }
+  if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
+    if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b)) return false;
+    const av = a as Float32Array;
+    const bv = b as Float32Array;
+    if (av.length !== bv.length) return false;
+    for (let i = 0; i < av.length; i++) if (!Object.is(av[i], bv[i])) return false;
+    return true;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((v, i) => projectsEqual(v, b[i]));
+  }
+  const aKeys = Object.keys(a as Record<string, unknown>);
+  const bKeys = Object.keys(b as Record<string, unknown>);
+  if (aKeys.length !== bKeys.length) return false;
+  return aKeys.every((k) =>
+    projectsEqual(
+      (a as Record<string, unknown>)[k],
+      (b as Record<string, unknown>)[k],
+    ),
+  );
+}
+
+/**
+ * Apply one batchable mutation to a draft project. Throws AgentToolError.
+ * Outcomes whose project is structurally identical to the input are
+ * reported as changed:false so callers do not commit a no-op undo step.
+ */
 export function applyProjectOp(
+  project: StudioProject,
+  tool: BatchableTool,
+  rawArgs: Record<string, unknown>,
+  ctx: OpContext,
+): OpOutcome {
+  const outcome = applyProjectOpInner(project, tool, rawArgs, ctx);
+  const changed = outcome.changed && !projectsEqual(project, outcome.project);
+  return {
+    ...outcome,
+    project: changed ? outcome.project : project,
+    reprocessTrackIds: changed ? outcome.reprocessTrackIds : [],
+    result: { ...outcome.result, changed },
+    changed,
+  };
+}
+
+function applyProjectOpInner(
   project: StudioProject,
   tool: BatchableTool,
   rawArgs: Record<string, unknown>,
@@ -927,6 +977,7 @@ export function applyProjectOp(
           snapToScale: args.snapToScale,
           minConfidence: args.minConfidence,
           pitch: track.pitch,
+          octaveMode: args.role === "harmony" ? "globalOffset" : "nearestRaw",
         });
       } catch (err) {
         throw new AgentToolError(err instanceof Error ? err.message : String(err));
@@ -980,6 +1031,8 @@ export function applyProjectOp(
           snapToScale: args.snapToScale,
           minConfidence: args.minConfidence,
           pitch: source.pitch,
+          octaveMode: "globalOffset",
+          muteUnmatched: true,
         });
       } catch (err) {
         throw new AgentToolError(err instanceof Error ? err.message : String(err));

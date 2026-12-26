@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   PendingRequests,
+  dispatchToolCall,
   nextRoomState,
   pickTargetTab,
+  type ToolCallMessage,
 } from "../worker/relay";
+import { RateLimiter } from "../worker/ratelimit";
 import {
   bearerToken,
   isValidToken,
@@ -120,5 +123,62 @@ describe("pairing tokens", () => {
     expect(room).not.toContain(token);
     expect(await tokenRoomName(token)).toBe(room);
     expect(await tokenRoomName(`hna_${"B".repeat(43)}`)).not.toBe(room);
+  });
+});
+
+describe("dispatchToolCall concurrency cap", () => {
+  it("the 5th concurrent call is rejected without being sent to the tab", async () => {
+    const pending = new PendingRequests<string>(4);
+    const sent: ToolCallMessage[] = [];
+    const send = (msg: ToolCallMessage) => sent.push(msg);
+    const promises: Promise<string>[] = [];
+    for (let i = 1; i <= 4; i++) {
+      const dispatched = dispatchToolCall(pending, {
+        id: `r${i}`,
+        socketId: "tab1",
+        tool: "set_project",
+        args: { patch: { bpm: 100 + i } },
+        timeoutMs: 30_000,
+        send,
+        sendCancel: () => undefined,
+      });
+      expect(dispatched.ok).toBe(true);
+      if (dispatched.ok) promises.push(dispatched.promise);
+    }
+    const fifth = dispatchToolCall(pending, {
+      id: "r5",
+      socketId: "tab1",
+      tool: "set_project",
+      args: { patch: { bpm: 999 } },
+      timeoutMs: 30_000,
+      send,
+      sendCancel: () => undefined,
+    });
+    expect(fifth.ok).toBe(false);
+    // The tab only ever saw 4 calls: the rejected 5th cannot execute.
+    expect(sent).toHaveLength(4);
+    expect(sent.map((m) => m.id)).toEqual(["r1", "r2", "r3", "r4"]);
+    // Every sent call carries a server deadline for the tab to enforce.
+    for (const msg of sent) {
+      expect(msg.deadline - msg.serverNow).toBe(30_000);
+    }
+    pending.failAll(new Error("cleanup"));
+    await Promise.allSettled(promises);
+  });
+});
+
+describe("RateLimiter", () => {
+  it("allows up to the limit per window, then 429s with retry-after", () => {
+    const limiter = new RateLimiter(3, 60_000);
+    const now = 1_000_000;
+    expect(limiter.check("1.2.3.4", now).allowed).toBe(true);
+    expect(limiter.check("1.2.3.4", now).allowed).toBe(true);
+    expect(limiter.check("1.2.3.4", now).allowed).toBe(true);
+    const blocked = limiter.check("1.2.3.4", now);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSec).toBe(60);
+    // Other IPs unaffected; window resets.
+    expect(limiter.check("5.6.7.8", now).allowed).toBe(true);
+    expect(limiter.check("1.2.3.4", now + 60_000).allowed).toBe(true);
   });
 });

@@ -15,6 +15,13 @@ import { z } from "zod";
 const id = z.string().min(1).max(200);
 const finite = z.number().finite();
 
+/** Patch objects must carry at least one field; an empty patch is a no-op bug. */
+function nonEmptyPatch<T extends z.ZodType<Record<string, unknown>>>(schema: T) {
+  return schema.refine((v) => Object.keys(v).length > 0, {
+    message: "patch must not be empty",
+  });
+}
+
 export const scaleTypeSchema = z.enum([
   "chromatic",
   "major",
@@ -34,8 +41,8 @@ export const trackRoleSchema = z.enum([
   "drums",
 ]);
 
-const pitchPatchSchema = z
-  .object({
+const pitchPatchSchema = nonEmptyPatch(
+  z.strictObject({
     enabled: z.boolean(),
     bypass: z.boolean(),
     keyRoot: z.number().int().min(0).max(11).describe("0=C, 1=C#, ... 11=B"),
@@ -48,10 +55,10 @@ const pitchPatchSchema = z
     formantShift: finite.min(-12).max(12).describe("semitones"),
     preserveConsonants: z.boolean(),
   })
-  .partial();
+  .partial());
 
-const eqPatchSchema = z
-  .object({
+const eqPatchSchema = nonEmptyPatch(
+  z.strictObject({
     enabled: z.boolean(),
     hpfEnabled: z.boolean(),
     hpfFreq: finite.min(20).max(400),
@@ -63,10 +70,10 @@ const eqPatchSchema = z
     highFreq: finite.min(2000).max(16000),
     highGain: finite.min(-15).max(15),
   })
-  .partial();
+  .partial());
 
-const compPatchSchema = z
-  .object({
+const compPatchSchema = nonEmptyPatch(
+  z.strictObject({
     enabled: z.boolean(),
     threshold: finite.min(-50).max(0),
     ratio: finite.min(1).max(20),
@@ -78,30 +85,30 @@ const compPatchSchema = z
     deEsserFreq: finite.min(4000).max(10000),
     gateThreshold: finite.min(-80).max(-20).describe("-80 = gate off"),
   })
-  .partial();
+  .partial());
 
-const satPatchSchema = z
-  .object({
+const satPatchSchema = nonEmptyPatch(
+  z.strictObject({
     enabled: z.boolean(),
     mode: z.enum(["tube", "tape", "crisp", "lofi"]),
     drive: finite.min(0).max(1),
     tone: finite.min(-1).max(1),
     mix: finite.min(0).max(1),
   })
-  .partial();
+  .partial());
 
-const modPatchSchema = z
-  .object({
+const modPatchSchema = nonEmptyPatch(
+  z.strictObject({
     enabled: z.boolean(),
     mode: z.enum(["doubler", "chorus", "wide"]),
     rate: finite.min(0.1).max(5),
     depth: finite.min(0).max(1),
     mix: finite.min(0).max(1),
   })
-  .partial();
+  .partial());
 
-const spacePatchSchema = z
-  .object({
+const spacePatchSchema = nonEmptyPatch(
+  z.strictObject({
     reverbType: z.enum(["hall", "plate", "room", "booth", "cathedral"]),
     reverbReturnDb: finite.min(-30).max(6),
     reverbDecay: finite.min(0.4).max(5),
@@ -115,10 +122,10 @@ const spacePatchSchema = z
     delayHighCut: finite.min(1200).max(12000),
     delayPingPong: z.boolean(),
   })
-  .partial();
+  .partial());
 
-const masterPatchSchema = z
-  .object({
+const masterPatchSchema = nonEmptyPatch(
+  z.strictObject({
     volumeDb: finite.min(-60).max(6),
     mono: z.boolean(),
     width: finite.min(0).max(1.6),
@@ -131,9 +138,9 @@ const masterPatchSchema = z
     limiterEnabled: z.boolean(),
     limiterCeilingDb: finite.min(-3).max(0),
   })
-  .partial();
+  .partial());
 
-const referenceNoteSchema = z.object({
+const referenceNoteSchema = z.strictObject({
   startTime: finite.min(0).max(36000).describe("seconds in the reference timeline"),
   endTime: finite.min(0).max(36000),
   midi: finite.min(12).max(120).describe("MIDI note number, fractional allowed"),
@@ -151,17 +158,16 @@ const referenceNotesFields = {
     .max(3600)
     .optional()
     .describe("Added to every reference time after scaling (default 0)"),
-  timeScale: finite
-    .min(0.01)
-    .max(100)
+  timeScale: z
+    .union([finite.min(0.01).max(100), z.literal("proportional")])
     .optional()
     .describe(
-      "Multiplier for reference times. Omit to proportionally scale the reference span onto the clip duration",
+      'Multiplier for reference times (default 1 = same timeline as the clip). Pass "proportional" only when the reference span should be stretched onto the clip duration',
     ),
   snapToScale: z
     .boolean()
     .optional()
-    .describe("Snap adopted targets to the track key/scale (default true)"),
+    .describe("Snap adopted targets to the track key/scale (default false; reference pitch class is kept, folded to the nearest octave)"),
   minConfidence: finite
     .min(0)
     .max(1)
@@ -170,14 +176,14 @@ const referenceNotesFields = {
 };
 
 export const TOOL_SCHEMAS = {
-  get_project_overview: z.object({}),
-  get_track: z.object({ trackId: id }),
-  analyze_audio: z.object({
+  get_project_overview: z.strictObject({}),
+  get_track: z.strictObject({ trackId: id }),
+  analyze_audio: z.strictObject({
     trackId: id.optional().describe("Defaults to the selected track"),
     clipId: id.optional().describe("Defaults to the selected/first clip of the track"),
     source: z.enum(["raw", "processed"]).optional().describe("Default raw"),
   }),
-  list_notes: z.object({
+  list_notes: z.strictObject({
     trackId: id,
     clipId: id.optional(),
     startTime: finite.min(0).optional(),
@@ -186,12 +192,12 @@ export const TOOL_SCHEMAS = {
     offset: z.number().int().min(0).optional(),
   }),
   edit_notes: z
-    .object({
+    .strictObject({
       trackId: id,
       clipId: id.optional(),
       blobIds: z.array(id).min(1).max(5000).optional(),
       range: z
-        .object({ startTime: finite.min(0), endTime: finite.min(0) })
+        .strictObject({ startTime: finite.min(0), endTime: finite.min(0) })
         .optional()
         .describe("Select notes overlapping this clip-time range"),
       setTargetMidi: finite.min(12).max(120).optional(),
@@ -229,8 +235,23 @@ export const TOOL_SCHEMAS = {
     )
     .refine((v) => !(v.blobIds && v.range), {
       message: "Pass either blobIds or range, not both",
-    }),
-  set_pitch_settings: z.object({
+    })
+    .refine(
+      (v) =>
+        v.splitAtTime === undefined ||
+        (v.setTargetMidi === undefined &&
+          v.transposeSemitones === undefined &&
+          v.transposeCents === undefined &&
+          v.snapToScale === undefined &&
+          v.correctionOverride === undefined &&
+          v.vibratoScaleOverride === undefined &&
+          v.formantOverride === undefined &&
+          v.gainDb === undefined &&
+          v.gainDbDelta === undefined &&
+          v.reset !== true),
+      { message: "splitAtTime is exclusive with other edits; split first, then edit" },
+    ),
+  set_pitch_settings: z.strictObject({
     trackId: id,
     patch: pitchPatchSchema,
     snapNotesToScale: z
@@ -238,10 +259,10 @@ export const TOOL_SCHEMAS = {
       .optional()
       .describe("Also re-snap every note target to the (new) key/scale"),
   }),
-  set_track_mixer: z.object({
+  set_track_mixer: z.strictObject({
     trackId: id,
-    patch: z
-      .object({
+    patch: nonEmptyPatch(
+      z.strictObject({
         name: z.string().min(1).max(120),
         role: trackRoleSchema,
         color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
@@ -254,11 +275,11 @@ export const TOOL_SCHEMAS = {
         armed: z.boolean(),
         sendReverb: finite.min(0).max(1),
         sendDelay: finite.min(0).max(1),
-      })
-      .partial(),
+      }).partial(),
+    ),
   }),
   set_track_fx: z
-    .object({
+    .strictObject({
       trackId: id,
       order: z
         .array(z.enum(["eq", "comp", "sat", "mod"]))
@@ -277,48 +298,48 @@ export const TOOL_SCHEMAS = {
       message: "order must contain eq/comp/sat/mod exactly once",
     }),
   set_space_and_master: z
-    .object({
+    .strictObject({
       space: spacePatchSchema.optional(),
       master: masterPatchSchema.optional(),
     })
     .refine((v) => v.space || v.master, {
       message: "Pass space and/or master patch",
     }),
-  set_project: z.object({
-    patch: z
-      .object({
+  set_project: z.strictObject({
+    patch: nonEmptyPatch(
+      z.strictObject({
         name: z.string().min(1).max(200),
         bpm: finite.min(40).max(240),
         timeSig: z.number().int().min(2).max(12),
-        loop: z
-          .object({
+        loop: nonEmptyPatch(
+          z.strictObject({
             enabled: z.boolean(),
             startTime: finite.min(0),
             endTime: finite.min(0),
-          })
-          .partial(),
-      })
-      .partial(),
+          }).partial(),
+        ),
+      }).partial(),
+    ),
   }),
-  list_presets: z.object({
+  list_presets: z.strictObject({
     kind: z.enum(["pitch", "channel", "all"]).optional().describe("Default all"),
   }),
-  apply_preset: z.object({
+  apply_preset: z.strictObject({
     trackId: id,
     kind: z.enum(["pitch", "channel"]),
     presetId: id.describe("Preset id from list_presets"),
   }),
-  create_harmony_track: z.object({
+  create_harmony_track: z.strictObject({
     sourceTrackId: id,
     semitones: finite.min(-24).max(24).optional().describe("Default +4, snapped to scale"),
     name: z.string().min(1).max(120).optional(),
   }),
-  add_track: z.object({
+  add_track: z.strictObject({
     role: trackRoleSchema.optional().describe("Default vocal"),
     name: z.string().min(1).max(120).optional(),
   }),
-  auto_mix: z.object({}),
-  detect_key: z.object({
+  auto_mix: z.strictObject({}),
+  detect_key: z.strictObject({
     trackId: id,
     clipId: id.optional(),
     apply: z
@@ -330,8 +351,8 @@ export const TOOL_SCHEMAS = {
       .optional()
       .describe("When applying, also snap note targets to the detected scale (default true)"),
   }),
-  analyze_tempo: z.object({ trackId: id, clipId: id.optional() }),
-  stretch_clip_to_tempo: z.object({
+  analyze_tempo: z.strictObject({ trackId: id, clipId: id.optional() }),
+  stretch_clip_to_tempo: z.strictObject({
     trackId: id,
     clipId: id.optional(),
     targetBpm: finite.min(40).max(240).optional().describe("Default: project BPM"),
@@ -340,7 +361,7 @@ export const TOOL_SCHEMAS = {
       .optional()
       .describe("Stretch even when tempo-detection confidence is low"),
   }),
-  apply_reference_notes: z.object({
+  apply_reference_notes: z.strictObject({
     trackId: id,
     clipId: id.optional(),
     role: z
@@ -353,7 +374,7 @@ export const TOOL_SCHEMAS = {
       .describe("Report matching statistics without changing the project"),
     ...referenceNotesFields,
   }),
-  create_harmony_from_reference: z.object({
+  create_harmony_from_reference: z.strictObject({
     sourceTrackId: id.describe("Track whose clip audio is pitch-shifted into the harmony"),
     clipId: id.optional(),
     name: z.string().min(1).max(120).optional(),
@@ -361,7 +382,7 @@ export const TOOL_SCHEMAS = {
     ...referenceNotesFields,
   }),
   select_and_view: z
-    .object({
+    .strictObject({
       trackId: id.optional(),
       clipId: id.optional(),
       tab: z.enum(["pitch", "effects", "timeline"]).optional(),
@@ -371,20 +392,20 @@ export const TOOL_SCHEMAS = {
       message: "Pass at least one of trackId/clipId/tab/fxModule",
     }),
   transport: z
-    .object({
+    .strictObject({
       action: z.enum(["play", "pause", "stop", "seek"]),
       timeSec: finite.min(0).optional().describe("Seek target, or start position for play"),
     })
     .refine((v) => v.action !== "seek" || v.timeSec !== undefined, {
       message: "seek needs timeSec",
     }),
-  undo: z.object({}),
-  redo: z.object({}),
-  delete_track: z.object({
+  undo: z.strictObject({}),
+  redo: z.strictObject({}),
+  delete_track: z.strictObject({
     trackId: id,
     confirm: z.literal(true).describe("Must be true; deletion is undoable in the UI"),
   }),
-  delete_clip: z.object({
+  delete_clip: z.strictObject({
     trackId: id,
     clipId: id,
     confirm: z.literal(true),
@@ -418,7 +439,7 @@ export const BATCHABLE_TOOLS = [
 export type BatchableTool = (typeof BATCHABLE_TOOLS)[number];
 
 function batchOp<T extends BatchableTool>(tool: T) {
-  return z.object({ tool: z.literal(tool), args: TOOL_SCHEMAS[tool] });
+  return z.strictObject({ tool: z.literal(tool), args: TOOL_SCHEMAS[tool] });
 }
 
 const batchOperationSchema = z.discriminatedUnion("tool", [
@@ -440,7 +461,7 @@ const batchOperationSchema = z.discriminatedUnion("tool", [
   batchOp("delete_clip"),
 ]);
 
-export const applyBatchSchema = z.object({
+export const applyBatchSchema = z.strictObject({
   operations: z
     .array(batchOperationSchema)
     .min(1)
@@ -599,14 +620,14 @@ export const TOOL_DEFS: ToolDef[] = [
     name: "apply_reference_notes",
     title: "Apply reference notes",
     description:
-      "Align an external reference note list [{startTime,endTime,midi,confidence?}] — e.g. transcribed from a lead/harmony stem separated from the original song with Demucs/UVR — onto a clip's notes and set their targetMidi by maximum time overlap. Reference times are scaled by timeScale or proportionally onto the clip, then shifted by timeOffsetSec. dryRun=true reports matched/unmatched counts and mean/max cents deviation before vs after without changing anything. Applying is one undo step and reprocesses pitch.",
+      "Align an external reference note list [{startTime,endTime,midi,confidence?}] — e.g. transcribed from a lead/harmony stem separated from the original song with Demucs/UVR — onto a clip's notes and set their targetMidi by maximum time overlap. Reference times use the clip timeline by default (timeScale=1); pass a numeric timeScale or 'proportional' explicitly to stretch, then timeOffsetSec shifts. Adopted pitch classes are folded to the octave nearest each note (harmony role: one global octave offset for the whole line). dryRun=true reports matched/unmatched counts and mean/max cents deviation before vs after without changing anything. Applying is one undo step and reprocesses pitch.",
     annotations: write,
   },
   {
     name: "create_harmony_from_reference",
     title: "Create harmony from reference notes",
     description:
-      "Create a new harmony track from a source vocal clip whose note targets follow an external harmony reference note list (e.g. the separated harmony stem of the original song), instead of a fixed interval shift. Same alignment/statistics as apply_reference_notes; dryRun reports without creating. Returns the new track id when applied.",
+      "Create a new harmony track from a source vocal clip whose note targets follow an external harmony reference note list (e.g. the separated harmony stem of the original song), instead of a fixed interval shift. Same alignment/statistics as apply_reference_notes (one global octave offset from the lead line; notes with no reference overlap are muted); dryRun reports without creating. Returns the new track id when applied.",
     annotations: write,
   },
   {

@@ -81,9 +81,40 @@ const initializeBody = {
 };
 
 async function main() {
-  // 1. No auth -> 401
+  // 1. No auth -> 401 with WWW-Authenticate
   const noAuth = await rawMcp(null, initializeBody);
   check("unauthenticated /mcp rejected with 401", noAuth.status === 401, `got ${noAuth.status}`);
+  const noAuthRes = await fetch(`${BASE}/mcp`, { method: "POST" });
+  check(
+    "401 carries WWW-Authenticate Bearer",
+    (noAuthRes.headers.get("www-authenticate") ?? "").includes("Bearer"),
+    noAuthRes.headers.get("www-authenticate") ?? "(none)",
+  );
+
+  // Cross-origin browser request -> 403 (DNS-rebinding guard)
+  const crossOrigin = await fetch(`${BASE}/mcp`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: "https://evil.example.com",
+    },
+    body: JSON.stringify(initializeBody),
+  });
+  check("cross-origin /mcp rejected with 403", crossOrigin.status === 403, `got ${crossOrigin.status}`);
+
+  // No OAuth server: well-known discovery must 404, not serve the SPA
+  const wellKnown = await fetch(`${BASE}/.well-known/oauth-authorization-server`);
+  check("oauth well-known returns 404", wellKnown.status === 404, `got ${wellKnown.status}`);
+
+  // disable/revoke of a never-enabled token stores nothing
+  const ghost = makeToken();
+  const ghostDisable = await postState(ghost, "disable");
+  const ghostBody = await ghostDisable.json().catch(() => null);
+  check(
+    "disable of unknown token returns state unknown (nothing stored)",
+    ghostDisable.ok && ghostBody?.state === "unknown",
+    `status=${ghostDisable.status} body=${JSON.stringify(ghostBody)}`,
+  );
 
   // 2. Unknown token -> 401
   const unknown = await rawMcp(makeToken(), initializeBody);
@@ -139,6 +170,7 @@ async function main() {
     setTimeout(() => reject(new Error("ws open timeout")), 5000);
   });
   ws.send(JSON.stringify({ type: "hello" }));
+  let tabDelayMs = 0;
   ws.onmessage = (event) => {
     if (typeof event.data !== "string") return;
     const msg = JSON.parse(event.data);
@@ -148,9 +180,12 @@ async function main() {
         msg.tool === "get_project_overview"
           ? { name: "Simulated Project", tracks: [] }
           : { echoTool: msg.tool, echoArgs: msg.args };
-      ws.send(
-        JSON.stringify({ type: "tool_result", id: msg.id, ok: true, result }),
-      );
+      const reply = () =>
+        ws.send(
+          JSON.stringify({ type: "tool_result", id: msg.id, ok: true, result }),
+        );
+      if (tabDelayMs > 0) setTimeout(reply, tabDelayMs);
+      else reply();
     }
   };
   // Give the room a moment to register the tab.
@@ -199,6 +234,49 @@ async function main() {
     invalidRejected && received.length === before,
   );
 
+  // Unknown argument keys are rejected (strict schemas) before relay
+  const beforeStrict = received.length;
+  let strictRejected = false;
+  try {
+    const bad = await client.callTool({
+      name: "set_track_mixer",
+      arguments: { trackId: "t1", patch: { pan: 0 }, bogus: true },
+    });
+    strictRejected = bad.isError === true;
+  } catch {
+    strictRejected = true;
+  }
+  check(
+    "unknown argument keys rejected before relay",
+    strictRejected && received.length === beforeStrict,
+  );
+
+  // Tool calls carry a server deadline for the tab to enforce
+  const lastCall = received[received.length - 1];
+  check(
+    "tool_call carries deadline + serverNow",
+    typeof lastCall?.deadline === "number" &&
+      typeof lastCall?.serverNow === "number" &&
+      lastCall.deadline > lastCall.serverNow,
+    JSON.stringify(lastCall).slice(0, 200),
+  );
+
+  // 5 concurrent calls: the 5th is rejected and never reaches the tab
+  tabDelayMs = 600;
+  const beforeConcurrent = received.length;
+  const concurrent = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      client.callTool({ name: "get_project_overview", arguments: {} }),
+    ),
+  );
+  tabDelayMs = 0;
+  const errors = concurrent.filter((r) => r.isError === true);
+  check(
+    "5th concurrent call rejected, only 4 reached the tab",
+    errors.length === 1 && received.length - beforeConcurrent === 4,
+    `errors=${errors.length} received=${received.length - beforeConcurrent}`,
+  );
+
   await client.close();
 
   // 7. Revoke: old token dies immediately, tab socket is closed by room
@@ -216,6 +294,15 @@ async function main() {
   );
   const closeCode = await wsClosed;
   check("room closes tab socket on revoke", closeCode === 4001, `code=${closeCode}`);
+
+  // A revoked token can never be re-enabled
+  const reEnable = await postState(token, "enable");
+  const reEnableBody = await reEnable.json().catch(() => null);
+  check(
+    "enable of revoked token rejected with 409",
+    reEnable.status === 409 && reEnableBody?.state === "revoked",
+    `status=${reEnable.status} body=${JSON.stringify(reEnableBody)}`,
+  );
 
   // 8. Disable: enabled then disabled token gets 403
   const token2 = makeToken();

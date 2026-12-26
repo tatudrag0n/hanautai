@@ -22,11 +22,28 @@ export interface ReferenceAlignOptions {
   /** Clip duration the reference is mapped onto (seconds). */
   clipDuration: number;
   timeOffsetSec?: number;
-  /** Omit for proportional scaling of the reference span onto the clip. */
-  timeScale?: number;
+  /**
+   * Multiplier for reference times. Default 1 (reference already shares the
+   * clip timeline — the normal case for a stem separated from the same
+   * song). Proportional stretching onto the clip happens only when the
+   * caller explicitly passes "proportional".
+   */
+  timeScale?: number | "proportional";
+  /** Default false: keep the reference pitch class as transcribed. */
   snapToScale?: boolean;
   minConfidence?: number;
   pitch: Pick<PitchSettings, "keyRoot" | "scale" | "customNotes">;
+  /**
+   * Octave handling for adopted targets. "nearestRaw" (lead) folds each
+   * reference pitch class to the octave nearest the blob's rawMidi, so a
+   * reference transcribed an octave off still corrects in place.
+   * "globalOffset" (harmony) derives ONE octave offset from the median
+   * reference-vs-raw difference of the whole line, preserving the harmony
+   * interval contour instead of folding note by note.
+   */
+  octaveMode?: "nearestRaw" | "globalOffset";
+  /** Mute blobs with no reference overlap (harmony creation). */
+  muteUnmatched?: boolean;
 }
 
 export interface ReferenceAlignStats {
@@ -35,6 +52,8 @@ export interface ReferenceAlignStats {
   referenceNotesDropped: number;
   timeScaleApplied: number;
   timeOffsetSec: number;
+  /** Octave offset removed from reference targets (globalOffset mode). */
+  octaveOffsetSemitones: number;
   matched: number;
   unmatched: number;
   /** Mean |raw - target| over matched blobs, cents. */
@@ -109,10 +128,11 @@ export function alignBlobsToReferenceNotes(
   const offset = options.timeOffsetSec ?? 0;
   const refSpan = Math.max(...used.map((n) => n.endTime));
   const scale =
-    options.timeScale ??
-    (refSpan > 0 && options.clipDuration > 0
-      ? options.clipDuration / refSpan
-      : 1);
+    options.timeScale === "proportional"
+      ? refSpan > 0 && options.clipDuration > 0
+        ? options.clipDuration / refSpan
+        : 1
+      : (options.timeScale ?? 1);
   if (!Number.isFinite(scale) || scale <= 0) {
     throw new Error(`invalid timeScale ${scale}`);
   }
@@ -123,10 +143,8 @@ export function alignBlobsToReferenceNotes(
     confidence: n.confidence ?? 1,
   }));
 
-  let matched = 0;
-  const before: number[] = [];
-  const after: number[] = [];
-  const blobs = targetBlobs.map((tb) => {
+  // First pass: pick the best-overlapping reference note per blob.
+  const bestFor = targetBlobs.map((tb) => {
     let best: { overlap: number; midi: number; confidence: number } | null =
       null;
     for (const rb of mapped) {
@@ -142,17 +160,47 @@ export function alignBlobsToReferenceNotes(
         best = { overlap, midi: rb.midi, confidence: rb.confidence };
       }
     }
-    if (!best) return tb;
+    return best;
+  });
+
+  // Harmony: one global octave offset from the median lead difference, so
+  // a harmony line transcribed an octave off lands as a whole, while a
+  // genuine +4/+7 interval (median diff within ±6) is left untouched.
+  let octaveOffset = 0;
+  if (options.octaveMode === "globalOffset") {
+    const diffs = targetBlobs
+      .map((tb, i) => (bestFor[i] ? bestFor[i]!.midi - tb.rawMidi : null))
+      .filter((d): d is number => d !== null)
+      .sort((a, b) => a - b);
+    if (diffs.length > 0) {
+      const median = diffs[Math.floor(diffs.length / 2)];
+      octaveOffset = 12 * Math.round(median / 12);
+    }
+  }
+
+  let matched = 0;
+  const before: number[] = [];
+  const after: number[] = [];
+  const blobs = targetBlobs.map((tb, i) => {
+    const best = bestFor[i];
+    if (!best) {
+      return options.muteUnmatched ? { ...tb, gainDb: -60 } : tb;
+    }
     matched++;
-    const target =
-      options.snapToScale === false
-        ? Math.round(best.midi)
-        : snapMidiToScale(
+    // Pitch class first (rounded, optionally scale-snapped), then octave.
+    const pitchClass =
+      options.snapToScale === true
+        ? snapMidiToScale(
             best.midi,
             options.pitch.keyRoot,
             options.pitch.scale,
             options.pitch.customNotes,
-          );
+          )
+        : Math.round(best.midi);
+    const target =
+      options.octaveMode === "globalOffset"
+        ? pitchClass - octaveOffset
+        : pitchClass + 12 * Math.round((tb.rawMidi - pitchClass) / 12);
     before.push(Math.abs(tb.rawMidi - tb.targetMidi) * 100);
     after.push(Math.abs(tb.rawMidi - target) * 100);
     return { ...tb, targetMidi: target };
@@ -171,6 +219,7 @@ export function alignBlobsToReferenceNotes(
       referenceNotesDropped: dropped,
       timeScaleApplied: Math.round(scale * 10000) / 10000,
       timeOffsetSec: offset,
+      octaveOffsetSemitones: octaveOffset,
       matched,
       unmatched: targetBlobs.length - matched,
       meanAbsCentsBefore: mean(before),
