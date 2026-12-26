@@ -93,10 +93,25 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     );
   }, [clip.analysis, clip.blobs, clip.drawnPitch, pitchSettings]);
 
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{
+    dist: number;
+    midX: number;
+    midY: number;
+    initZoomX: number;
+    initRowH: number;
+    initScrollX: number;
+    initScrollMidiTop: number;
+  } | null>(null);
+  const longPressRef = useRef<number | null>(null);
+  const hoverBucketRef = useRef("");
+
   const dragStateRef = useRef<
     | {
         mode: "moveBlob";
+        startX: number;
         startY: number;
+        moved: boolean;
         blobIds: string[];
         initialTargets: Record<string, number>;
         lastAuditionMidi: number | null;
@@ -141,16 +156,42 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
 
   const findBlobAt = useCallback(
     (time: number, midi: number): PitchBlob | null => {
+      // Pixel-based tolerance: at rowH=14 the old 0.68-semitone band was
+      // under 10px tall, so notes were hard to grab, especially by touch.
+      const midiTol = Math.max(0.68, 13 / rowH);
+      const timeTol = Math.max(0.02, 7 / zoomX);
+      let best: PitchBlob | null = null;
+      let bestScore = Infinity;
       for (const b of clip.blobs) {
-        if (time >= b.startTime - 0.02 && time <= b.endTime + 0.02) {
-          if (Math.abs(midi - b.targetMidi) <= 0.68) {
-            return b;
-          }
+        if (time < b.startTime - timeTol || time > b.endTime + timeTol) continue;
+        const dm = Math.abs(midi - b.targetMidi);
+        if (dm > midiTol) continue;
+        const dt =
+          time < b.startTime
+            ? b.startTime - time
+            : time > b.endTime
+              ? time - b.endTime
+              : 0;
+        const score = dm / midiTol + dt / timeTol;
+        if (score < bestScore) {
+          bestScore = score;
+          best = b;
         }
       }
-      return null;
+      return best;
     },
-    [clip.blobs],
+    [clip.blobs, rowH, zoomX],
+  );
+
+  const maxScrollX = useCallback(() => {
+    const cw = containerRef.current?.clientWidth ?? 800;
+    const visible = (cw - PIANO_W) / zoomX;
+    return Math.max(0, clip.startTime + clip.totalDuration - visible + 0.5);
+  }, [clip.startTime, clip.totalDuration, zoomX]);
+
+  const clampScrollX = useCallback(
+    (v: number) => Math.max(0, Math.min(maxScrollX(), v)),
+    [maxScrollX],
   );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -161,6 +202,29 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     const y = e.clientY - rect.top;
     const midiFloat = yToMidi(y);
     const midiInt = Math.round(midiFloat);
+
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointersRef.current.size === 2) {
+      // Second finger: cancel whatever the first was doing, start pinch.
+      if (longPressRef.current !== null) {
+        window.clearTimeout(longPressRef.current);
+        longPressRef.current = null;
+      }
+      dragStateRef.current = null;
+      setRangeSel(null);
+      const [p1, p2] = [...pointersRef.current.values()];
+      pinchRef.current = {
+        dist: Math.hypot(p1.x - p2.x, p1.y - p2.y),
+        midX: (p1.x + p2.x) / 2,
+        midY: (p1.y + p2.y) / 2,
+        initZoomX: zoomX,
+        initRowH: rowH,
+        initScrollX: scrollX,
+        initScrollMidiTop: scrollMidiTop,
+      };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
 
     // Clicking piano keyboard on the left
     if (x < PIANO_W) {
@@ -190,10 +254,12 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
       return;
     }
 
-    // 再生バー（縦カーソル）を直接掴んでもシークできる
-    if (onSeek) {
+    // 再生バー（縦カーソル）を直接掴んでもシークできる。
+    // ただしノートの上ではノート操作を優先する（再生位置付近のノートが掴めなかった）。
+    if (onSeek && tool === "move") {
       const playX = timeToX(audioEngine.getPlayheadTime());
-      if (Math.abs(x - playX) <= 7) {
+      const t0 = xToTime(x) - clip.startTime;
+      if (Math.abs(x - playX) <= 7 && !findBlobAt(t0, midiFloat)) {
         e.currentTarget.setPointerCapture(e.pointerId);
         dragStateRef.current = { mode: "seek" };
         onSeek(Math.max(0, xToTime(Math.max(PIANO_W, x))));
@@ -273,10 +339,14 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
         nextIds = alreadySelected
           ? selectedBlobIds.filter((id) => id !== hitBlob.id)
           : [...selectedBlobIds, hitBlob.id];
+        onSelectBlobs(nextIds);
+        // Shift+click on a selected note only deselects; dragging the rest
+        // of the selection from that click was a surprise.
+        if (alreadySelected) return;
       } else {
         nextIds = alreadySelected ? selectedBlobIds : [hitBlob.id];
+        onSelectBlobs(nextIds);
       }
-      onSelectBlobs(nextIds);
 
       const initialTargets: Record<string, number> = {};
       for (const b of clip.blobs) {
@@ -286,7 +356,9 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
       e.currentTarget.setPointerCapture(e.pointerId);
       dragStateRef.current = {
         mode: "moveBlob",
+        startX: e.clientX,
         startY: e.clientY,
+        moved: false,
         blobIds: nextIds,
         initialTargets,
         lastAuditionMidi: Math.round(hitBlob.targetMidi),
@@ -304,6 +376,17 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
         initScrollMidiTop: scrollMidiTop,
       };
     }
+
+    // Touch has no right-drag: long-press enters range selection instead.
+    if (e.pointerType === "touch" && tool === "move") {
+      const startTime = t;
+      longPressRef.current = window.setTimeout(() => {
+        longPressRef.current = null;
+        dragStateRef.current = { mode: "range", startTime };
+        setRangeSel({ start: startTime, end: startTime });
+        navigator.vibrate?.(15);
+      }, 450);
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -315,10 +398,57 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
 
     const t = xToTime(x) - clip.startTime;
     const m = yToMidi(y);
-    setHoverTime(t);
-    setHoverMidi(m);
+    // Hover state only when the readout actually changes; setting it on
+    // every move re-rendered the whole editor at pointer rate.
+    const bucket = `${Math.round(m * 2)}:${Math.round(t * 20)}`;
+    if (bucket !== hoverBucketRef.current) {
+      hoverBucketRef.current = bucket;
+      setHoverTime(t);
+      setHoverMidi(m);
+    }
+
+    if (pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    const pinch = pinchRef.current;
+    if (pinch && pointersRef.current.size >= 2) {
+      const [p1, p2] = [...pointersRef.current.values()];
+      const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+      const midX = (p1.x + p2.x) / 2;
+      const midY = (p1.y + p2.y) / 2;
+      const scale = pinch.dist > 0 ? dist / pinch.dist : 1;
+      const nextZoom = Math.max(45, Math.min(400, pinch.initZoomX * scale));
+      const nextRow = Math.max(11, Math.min(32, pinch.initRowH * scale));
+      const anchorX = pinch.midX - rect.left;
+      const anchorY = pinch.midY - rect.top;
+      const timeAt = pinch.initScrollX + (anchorX - PIANO_W) / pinch.initZoomX;
+      const midiAt = pinch.initScrollMidiTop - anchorY / pinch.initRowH;
+      setZoomX(nextZoom);
+      setRowH(nextRow);
+      setScrollX(
+        clampScrollX(
+          timeAt - (midX - rect.left - PIANO_W) / nextZoom,
+        ),
+      );
+      setScrollMidiTop(
+        Math.max(
+          MIN_MIDI + 10,
+          Math.min(MAX_MIDI, midiAt + (midY - rect.top) / nextRow),
+        ),
+      );
+      return;
+    }
 
     const ds = dragStateRef.current;
+    if (
+      longPressRef.current !== null &&
+      ds &&
+      (ds.mode === "moveBlob" || ds.mode === "pan") &&
+      Math.hypot(e.clientX - ds.startX, e.clientY - ds.startY) > 10
+    ) {
+      window.clearTimeout(longPressRef.current);
+      longPressRef.current = null;
+    }
     if (!ds) {
       // 再生バーの上（または上部ルーラー）では掴んで動かせることを示す
       if (onSeek) {
@@ -344,7 +474,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     if (ds.mode === "pan") {
       const dx = e.clientX - ds.startX;
       const dy = e.clientY - ds.startY;
-      setScrollX(Math.max(0, ds.initScrollX - dx / zoomX));
+      setScrollX(clampScrollX(ds.initScrollX - dx / zoomX));
       setScrollMidiTop(
         Math.max(MIN_MIDI + 10, Math.min(MAX_MIDI, ds.initScrollMidiTop + dy / rowH)),
       );
@@ -363,6 +493,13 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     }
 
     if (ds.mode === "moveBlob") {
+      // Dead zone: a plain click must not nudge the note by a few cents.
+      if (!ds.moved) {
+        if (Math.hypot(e.clientX - ds.startX, e.clientY - ds.startY) < 4) {
+          return;
+        }
+        ds.moved = true;
+      }
       const dySemitones = (ds.startY - e.clientY) / rowH;
       const freeCentMode = e.shiftKey || !pitchSettings.scaleLock;
 
@@ -396,7 +533,42 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     }
   };
 
+  const cancelDrag = useCallback(() => {
+    const ds = dragStateRef.current;
+    dragStateRef.current = null;
+    if (longPressRef.current !== null) {
+      window.clearTimeout(longPressRef.current);
+      longPressRef.current = null;
+    }
+    setRangeSel(null);
+    if (ds?.mode === "moveBlob" && ds.moved) {
+      onUpdateBlobs(
+        (blobs) =>
+          blobs.map((b) =>
+            ds.blobIds.includes(b.id)
+              ? { ...b, targetMidi: ds.initialTargets[b.id] }
+              : b,
+          ),
+        false,
+      );
+    }
+  }, [onUpdateBlobs]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && dragStateRef.current) cancelDrag();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cancelDrag]);
+
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) pinchRef.current = null;
+    if (longPressRef.current !== null) {
+      window.clearTimeout(longPressRef.current);
+      longPressRef.current = null;
+    }
     const ds = dragStateRef.current;
     if (!ds) return;
     dragStateRef.current = null;
@@ -436,7 +608,7 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
       return;
     }
     if (ds.mode === "moveBlob") {
-      onUpdateBlobs((b) => [...b], true);
+      if (ds.moved) onUpdateBlobs((b) => [...b], true);
     } else if (ds.mode === "draw") {
       onUpdateDrawnPitch((p) => [...p], true);
     }
@@ -472,15 +644,21 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
   const handleWheel = (e: WheelEvent) => {
     e.preventDefault();
     const rect = canvasRef.current?.getBoundingClientRect();
+    // Normalize line/page deltas to pixels, then scale by amount so
+    // trackpads and notched wheels both feel proportional.
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    const dx = e.deltaX * unit;
+    const dy = e.deltaY * unit;
 
     if (e.ctrlKey || e.metaKey) {
       // カーソル下の時刻を固定したまま横方向に拡大縮小
-      const next = Math.max(45, Math.min(400, zoomX * (e.deltaY < 0 ? 1.12 : 0.89)));
+      const factor = Math.exp(-dy * 0.0016);
+      const next = Math.max(45, Math.min(400, zoomX * factor));
       if (Math.abs(next - zoomX) < 0.01) return;
       if (rect) {
         const x = e.clientX - rect.left;
         const timeAt = scrollX + (x - PIANO_W) / zoomX;
-        setScrollX(Math.max(0, timeAt - (x - PIANO_W) / next));
+        setScrollX(clampScrollX(timeAt - (x - PIANO_W) / next));
       }
       setZoomX(next);
       return;
@@ -488,7 +666,8 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
 
     if (e.altKey) {
       // カーソル下の音程を固定したまま縦方向に拡大縮小
-      const next = Math.max(11, Math.min(32, rowH * (e.deltaY < 0 ? 1.12 : 0.89)));
+      const factor = Math.exp(-dy * 0.0016);
+      const next = Math.max(11, Math.min(32, rowH * factor));
       if (Math.abs(next - rowH) < 0.01) return;
       if (rect) {
         const y = e.clientY - rect.top;
@@ -501,14 +680,14 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
       return;
     }
 
-    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
-      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      setScrollX((s) => Math.max(0, s + delta / zoomX));
+    if (Math.abs(dx) > Math.abs(dy) || e.shiftKey) {
+      const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      setScrollX((s) => clampScrollX(s + delta / zoomX));
       return;
     }
 
     setScrollMidiTop((top) =>
-      Math.max(MIN_MIDI + 10, Math.min(MAX_MIDI, top - (e.deltaY > 0 ? 0.8 : -0.8))),
+      Math.max(MIN_MIDI + 10, Math.min(MAX_MIDI, top - dy / rowH)),
     );
   };
 
@@ -527,10 +706,40 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
-  // Render loop at 60fps for crisp live playhead + smooth vector curves
+  // Display pitch curve with 1-frame spikes removed; computed once per
+  // analysis instead of on every animation frame.
+  const drawMidis = useMemo(() => {
+    if (!clip.analysis) return [];
+    const frames = clip.analysis.frames;
+    return frames.map((f, i) => {
+      if (!f.voiced || f.midi <= 0) return 0;
+      const prev = i > 0 && frames[i - 1].voiced ? frames[i - 1].midi : 0;
+      const next =
+        i < frames.length - 1 && frames[i + 1].voiced ? frames[i + 1].midi : 0;
+      if (prev > 0 && next > 0) {
+        const arr = [prev, f.midi, next].sort((x, y) => x - y);
+        return arr[1];
+      }
+      return f.midi;
+    });
+  }, [clip.analysis]);
+
+  // Render loop at 60fps for crisp live playhead + smooth vector curves.
+  // The loop itself is installed once and calls the latest render closure
+  // through a ref; re-installing it on every state change (hover, scroll)
+  // made dragging stutter.
+  const renderRef = useRef<() => void>(() => {});
   useEffect(() => {
     let rafId = 0;
+    const loop = () => {
+      renderRef.current();
+      rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
 
+  useEffect(() => {
     const render = () => {
       const canvas = canvasRef.current;
       const container = containerRef.current;
@@ -697,18 +906,6 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
           // 5. Raw Pitch Curve (dashed white/slate)
           if (clip.analysis) {
             const frames = clip.analysis.frames;
-            // 表示用に 3 点中央値。解析側の補正をすり抜けた 1 フレームの棘も画面上は消す。
-            const drawMidis = frames.map((f, i) => {
-              if (!f.voiced || f.midi <= 0) return 0;
-              const prev = i > 0 && frames[i - 1].voiced ? frames[i - 1].midi : 0;
-              const next =
-                i < frames.length - 1 && frames[i + 1].voiced ? frames[i + 1].midi : 0;
-              if (prev > 0 && next > 0) {
-                const arr = [prev, f.midi, next].sort((x, y) => x - y);
-                return arr[1];
-              }
-              return f.midi;
-            });
             ctx.strokeStyle = "rgba(226, 232, 240, 0.42)";
             ctx.lineWidth = 1.4;
             ctx.setLineDash([4, 3]);
@@ -858,15 +1055,13 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
         }
       }
 
-      rafId = requestAnimationFrame(render);
     };
-
-    rafId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(rafId);
+    renderRef.current = render;
   }, [
     bpm,
     clip,
     compiledCurve,
+    drawMidis,
     findBlobAt,
     hoverMidi,
     hoverTime,
@@ -930,7 +1125,14 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
         <button
           type="button"
           className="mini-btn"
-          onClick={() => setZoomX((z) => Math.min(350, z * 1.25))}
+          onClick={() => {
+            const cw = containerRef.current?.clientWidth ?? 800;
+            const cx = PIANO_W + (cw - PIANO_W) / 2;
+            const next = Math.min(400, zoomX * 1.25);
+            const timeAt = scrollX + (cx - PIANO_W) / zoomX;
+            setScrollX(clampScrollX(timeAt - (cx - PIANO_W) / next));
+            setZoomX(next);
+          }}
           title="横ズームイン"
         >
           H+
@@ -938,7 +1140,14 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
         <button
           type="button"
           className="mini-btn"
-          onClick={() => setZoomX((z) => Math.max(45, z * 0.8))}
+          onClick={() => {
+            const cw = containerRef.current?.clientWidth ?? 800;
+            const cx = PIANO_W + (cw - PIANO_W) / 2;
+            const next = Math.max(45, zoomX * 0.8);
+            const timeAt = scrollX + (cx - PIANO_W) / zoomX;
+            setScrollX(clampScrollX(timeAt - (cx - PIANO_W) / next));
+            setZoomX(next);
+          }}
           title="横ズームアウト"
         >
           H-
@@ -946,7 +1155,13 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
         <button
           type="button"
           className="mini-btn"
-          onClick={() => setRowH((r) => Math.min(32, r + 3))}
+          onClick={() => {
+            const ch = containerRef.current?.clientHeight ?? 400;
+            const next = Math.min(32, rowH + 3);
+            const midiAt = scrollMidiTop - ch / 2 / rowH;
+            setScrollMidiTop(Math.max(MIN_MIDI + 10, Math.min(MAX_MIDI, midiAt + ch / 2 / next)));
+            setRowH(next);
+          }}
           title="縦ズームイン"
         >
           V+
@@ -954,7 +1169,13 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
         <button
           type="button"
           className="mini-btn"
-          onClick={() => setRowH((r) => Math.max(11, r - 3))}
+          onClick={() => {
+            const ch = containerRef.current?.clientHeight ?? 400;
+            const next = Math.max(11, rowH - 3);
+            const midiAt = scrollMidiTop - ch / 2 / rowH;
+            setScrollMidiTop(Math.max(MIN_MIDI + 10, Math.min(MAX_MIDI, midiAt + ch / 2 / next)));
+            setRowH(next);
+          }}
           title="縦ズームアウト"
         >
           V-
@@ -967,6 +1188,13 @@ export const PitchEditorCanvas: React.FC<PitchEditorCanvasProps> = ({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onPointerCancel={() => {
+            pointersRef.current.clear();
+            pinchRef.current = null;
+            cancelDrag();
+          }}
+          tabIndex={0}
+          aria-label="ピッチ編集キャンバス。ノートを上下ドラッグで音程変更、右ドラッグまたは長押しで範囲選択、二本指でズーム" 
           onDoubleClick={handleDoubleClick}
           onContextMenu={(e) => e.preventDefault()}
           onPointerLeave={() => {
