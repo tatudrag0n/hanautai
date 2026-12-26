@@ -301,8 +301,8 @@ export function useStudioStore() {
     [pushHistory],
   );
 
-  const undo = useCallback(() => {
-    if (pastRef.current.length === 0) return;
+  const undo = useCallback((): boolean => {
+    if (pastRef.current.length === 0) return false;
     setProject((cur) => {
       const prev = pastRef.current[pastRef.current.length - 1];
       pastRef.current = pastRef.current.slice(0, -1);
@@ -312,10 +312,11 @@ export function useStudioStore() {
       return prev;
     });
     setStatusMessage("元に戻しました (Undo)");
+    return true;
   }, []);
 
-  const redo = useCallback(() => {
-    if (futureRef.current.length === 0) return;
+  const redo = useCallback((): boolean => {
+    if (futureRef.current.length === 0) return false;
     setProject((cur) => {
       const next = futureRef.current[0];
       futureRef.current = futureRef.current.slice(1);
@@ -325,6 +326,7 @@ export function useStudioStore() {
       return next;
     });
     setStatusMessage("やり直しました (Redo)");
+    return true;
   }, []);
 
   const reprocessTrackPitch = useCallback(
@@ -376,6 +378,35 @@ export function useStudioStore() {
       }
     },
     [reprocessTrackPitch],
+  );
+
+  /**
+   * Commit a whole project produced by an external AI agent (MCP) as ONE
+   * undo step. Pitch tracks listed in reprocessTrackIds get PSOLA
+   * reprocessing synchronously so playback reflects the edit immediately.
+   * The caller computed `next` from a snapshot; if the human edited in the
+   * meantime the agent commit still wins for the fields it touched, which
+   * is why the executor serializes tool calls and re-reads state per call.
+   */
+  const commitAgentProject = useCallback(
+    (
+      next: StudioProject,
+      options: { reprocessTrackIds?: string[]; statusMessage?: string } = {},
+    ) => {
+      const reprocess = new Set(options.reprocessTrackIds ?? []);
+      setProject((prev) => {
+        pushHistory(prev);
+        if (reprocess.size === 0) return next;
+        return {
+          ...next,
+          tracks: next.tracks.map((t) =>
+            reprocess.has(t.id) ? reprocessTrackPitch(t) : t,
+          ),
+        };
+      });
+      if (options.statusMessage) setStatusMessage(options.statusMessage);
+    },
+    [pushHistory, reprocessTrackPitch],
   );
 
   const updateTrack = useCallback(
@@ -723,6 +754,26 @@ export function useStudioStore() {
       setIsPlaying(true);
     }
   }, [project]);
+
+  /** Explicit play for agent transport control; throws if autoplay is blocked. */
+  const playTransport = useCallback(
+    async (fromTime?: number) => {
+      const ctx = await audioEngine.resume();
+      if (ctx.state !== "running") {
+        throw new Error(
+          "ブラウザが自動再生をブロックしています。HanautAIの画面を一度クリックしてから再生してください。",
+        );
+      }
+      await audioEngine.play(project, fromTime);
+      setIsPlaying(true);
+    },
+    [project],
+  );
+
+  const pauseTransport = useCallback(() => {
+    audioEngine.pause();
+    setIsPlaying(false);
+  }, []);
 
   const stopTransport = useCallback(() => {
     const returnTo = project.loop.enabled ? project.loop.startTime : 0;
@@ -1320,6 +1371,7 @@ export function useStudioStore() {
     undo,
     redo,
     updateProject,
+    commitAgentProject,
     updateTrack,
     updateTrackFx,
     updateTrackPitch,
@@ -1333,6 +1385,8 @@ export function useStudioStore() {
     analyzeClipTempo,
     stretchClipToProjectTempo,
     togglePlay,
+    playTransport,
+    pauseTransport,
     stopTransport,
     seekTransport,
     toggleMetronome,

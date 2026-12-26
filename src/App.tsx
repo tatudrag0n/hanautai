@@ -20,6 +20,9 @@ import { EffectsRackView } from "./components/effects/EffectsRackView";
 import { MixerConsole } from "./components/mixer/MixerConsole";
 import { ShortcutsModal } from "./components/modals/ShortcutsModal";
 import { CreditsModal } from "./components/modals/CreditsModal";
+import { AgentPanel } from "./components/modals/AgentPanel";
+import { useAgentConnection } from "./agent/useAgentConnection";
+import type { AgentStoreApi } from "./agent/executor";
 import { PitchStudio } from "./components/pitch/PitchStudio";
 import { TimelineView } from "./components/timeline/TimelineView";
 import { TopBar } from "./components/transport/TopBar";
@@ -56,6 +59,7 @@ export const App: React.FC = () => {
 
   const [showHelp, setShowHelp] = useState(false);
   const [showCredits, setShowCredits] = useState(false);
+  const [showAgent, setShowAgent] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(() => {
     try {
       return localStorage.getItem("hanautai-onboarded-v1") !== "1";
@@ -191,6 +195,37 @@ export const App: React.FC = () => {
     updateMaster,
   } = store;
 
+
+  // AIエージェント（MCP）接続: 最新のstoreをref経由でエグゼキュータへ渡す
+  const storeRef = useRef(store);
+  storeRef.current = store;
+  const agentConnection = useAgentConnection((): AgentStoreApi => {
+    const st = storeRef.current;
+    return {
+      project: st.project,
+      selectedTrackId: st.selectedTrackId,
+      selectedClipId: st.selectedClipId,
+      topTab: st.topTab,
+      isPlaying: st.isPlaying,
+      isRecording: st.isRecording,
+      canUndo: st.canUndo,
+      canRedo: st.canRedo,
+      commitAgentProject: st.commitAgentProject,
+      setSelectedTrackId: st.setSelectedTrackId,
+      setSelectedClipId: st.setSelectedClipId,
+      setTopTab: st.setTopTab,
+      setActiveFxModule: st.setActiveFxModule,
+      setConsoleExpanded: st.setConsoleExpanded,
+      undo: st.undo,
+      redo: st.redo,
+      playTransport: st.playTransport,
+      pauseTransport: st.pauseTransport,
+      stopTransport: st.stopTransport,
+      seekTransport: st.seekTransport,
+      setStatusMessage: st.setStatusMessage,
+    };
+  });
+
   // タブ移動やミキサー拡大時はシートを閉じる
   useEffect(() => {
     if (topTab !== "pitch" || consoleExpanded) setPitchSheet(false);
@@ -268,6 +303,7 @@ export const App: React.FC = () => {
       if (e.key === "Escape") {
         setShowHelp(false);
         setShowCredits(false);
+        setShowAgent(false);
         setShowOnboarding(false);
         setPitchSheet(false);
         return;
@@ -487,6 +523,8 @@ export const App: React.FC = () => {
         onNewEmpty={resetEmptyProject}
         onOpenHelp={() => setShowHelp(true)}
         onOpenCredits={() => setShowCredits(true)}
+        agentConnected={agentConnection.status === "connected"}
+        onOpenAgent={() => setShowAgent(true)}
       />
 
       {/* Workspace Mode & Active Track Bar */}
@@ -957,6 +995,9 @@ export const App: React.FC = () => {
         />
       )}
       {showCredits && <CreditsModal onClose={() => setShowCredits(false)} />}
+      {showAgent && (
+        <AgentPanel connection={agentConnection} onClose={() => setShowAgent(false)} />
+      )}
       <GlobalTooltip />
       <FeedbackHost />
     </div>

@@ -1,14 +1,26 @@
 {
-  // Cloudflare Workers (static assets) 用の設定。
-  // Vite のビルド成果物 dist/ を配信する。デプロイ前に npm run build が必要。
+  // Cloudflare Workers: Vite のビルド成果物 dist/ を静的配信しつつ、
+  // /mcp（MCP Streamable HTTP）と /api/agent/*（タブ中継）だけ Worker が処理する。
+  // デプロイ前に npm run build が必要。
   "name": "hanautai",
+  "main": "worker/index.ts",
   "preview_urls": false,
   "compatibility_date": "2025-09-01",
   "workers_dev": false,
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/mcp", "/api/agent/*"]
   },
+  "durable_objects": {
+    "bindings": [
+      { "name": "AGENT_ROOM", "class_name": "AgentRoom" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AgentRoom"] }
+  ],
   "routes": [
     { "pattern": "hanautai.mct-official.com", "custom_domain": true }
   ]
