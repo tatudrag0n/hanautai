@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   Activity,
   AlignLeft,
@@ -20,6 +21,9 @@ import { EffectsRackView } from "./components/effects/EffectsRackView";
 import { MixerConsole } from "./components/mixer/MixerConsole";
 import { ShortcutsModal } from "./components/modals/ShortcutsModal";
 import { CreditsModal } from "./components/modals/CreditsModal";
+import { AgentPanel } from "./components/modals/AgentPanel";
+import { useAgentConnection } from "./agent/useAgentConnection";
+import type { AgentStoreApi } from "./agent/executor";
 import { PitchStudio } from "./components/pitch/PitchStudio";
 import { TimelineView } from "./components/timeline/TimelineView";
 import { TopBar } from "./components/transport/TopBar";
@@ -56,6 +60,7 @@ export const App: React.FC = () => {
 
   const [showHelp, setShowHelp] = useState(false);
   const [showCredits, setShowCredits] = useState(false);
+  const [showAgent, setShowAgent] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(() => {
     try {
       return localStorage.getItem("hanautai-onboarded-v1") !== "1";
@@ -191,6 +196,46 @@ export const App: React.FC = () => {
     updateMaster,
   } = store;
 
+
+  // AIエージェント（MCP）接続: 最新のstoreをref経由でエグゼキュータへ渡す。
+  // Mutating calls are wrapped in flushSync: the executor queue advances on
+  // microtasks, so without a synchronous re-render the next tool call would
+  // read a stale storeRef snapshot and overwrite the previous edit
+  // (e.g. parallel pan+volume calls losing one side, or an add_track id
+  // being unknown to the immediately following call).
+  const storeRef = useRef(store);
+  storeRef.current = store;
+  const agentConnection = useAgentConnection((): AgentStoreApi => {
+    const st = storeRef.current;
+    return {
+      project: st.project,
+      selectedTrackId: st.selectedTrackId,
+      selectedClipId: st.selectedClipId,
+      topTab: st.topTab,
+      isPlaying: st.isPlaying,
+      isRecording: st.isRecording,
+      canUndo: st.canUndo,
+      canRedo: st.canRedo,
+      commitAgentProject: (next, options) =>
+        flushSync(() => st.commitAgentProject(next, options)),
+      setSelectedTrackId: (id) => flushSync(() => st.setSelectedTrackId(id)),
+      setSelectedClipId: (id) => flushSync(() => st.setSelectedClipId(id)),
+      setTopTab: (tab) => flushSync(() => st.setTopTab(tab)),
+      setActiveFxModule: (module) =>
+        flushSync(() => st.setActiveFxModule(module)),
+      setConsoleExpanded: (expanded) =>
+        flushSync(() => st.setConsoleExpanded(expanded)),
+      undo: () => flushSync(() => st.undo()),
+      redo: () => flushSync(() => st.redo()),
+      playTransport: st.playTransport,
+      pauseTransport: () => flushSync(() => st.pauseTransport()),
+      stopTransport: () => flushSync(() => st.stopTransport()),
+      seekTransport: st.seekTransport,
+      setStatusMessage: (message) =>
+        flushSync(() => st.setStatusMessage(message)),
+    };
+  });
+
   // タブ移動やミキサー拡大時はシートを閉じる
   useEffect(() => {
     if (topTab !== "pitch" || consoleExpanded) setPitchSheet(false);
@@ -268,6 +313,7 @@ export const App: React.FC = () => {
       if (e.key === "Escape") {
         setShowHelp(false);
         setShowCredits(false);
+        setShowAgent(false);
         setShowOnboarding(false);
         setPitchSheet(false);
         return;
@@ -487,6 +533,8 @@ export const App: React.FC = () => {
         onNewEmpty={resetEmptyProject}
         onOpenHelp={() => setShowHelp(true)}
         onOpenCredits={() => setShowCredits(true)}
+        agentConnected={agentConnection.status === "connected"}
+        onOpenAgent={() => setShowAgent(true)}
       />
 
       {/* Workspace Mode & Active Track Bar */}
@@ -957,6 +1005,9 @@ export const App: React.FC = () => {
         />
       )}
       {showCredits && <CreditsModal onClose={() => setShowCredits(false)} />}
+      {showAgent && (
+        <AgentPanel connection={agentConnection} onClose={() => setShowAgent(false)} />
+      )}
       <GlobalTooltip />
       <FeedbackHost />
     </div>

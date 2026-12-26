@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   AudioWaveform,
+  Bot,
   ChevronDown,
   Download,
   FilePlus2,
@@ -62,6 +63,8 @@ interface TopBarProps {
   onNewEmpty: () => void;
   onOpenHelp: () => void;
   onOpenCredits: () => void;
+  agentConnected: boolean;
+  onOpenAgent: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -99,6 +102,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onNewEmpty,
   onOpenHelp,
   onOpenCredits,
+  agentConnected,
+  onOpenAgent,
 }) => {
   const timeRef = useRef<HTMLSpanElement>(null);
   const barRef = useRef<HTMLSpanElement>(null);
@@ -326,6 +331,17 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Redo2 size={14} />
           </button>
         </div>
+
+        <button
+          type="button"
+          className={`t-btn agent-open-btn ${agentConnected ? "accent-on" : ""}`}
+          onClick={onOpenAgent}
+          title="AIエージェント接続（MCP）"
+        >
+          <Bot size={14} />
+          <span>AI接続</span>
+          {agentConnected && <span className="tab-live-dot" />}
+        </button>
 
         <div className="menu-anchor" onPointerDown={(e) => e.stopPropagation()}>
           <button
