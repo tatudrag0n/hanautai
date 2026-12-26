@@ -143,6 +143,7 @@ const wsCRe = new Float32Array(YIN_N);
 const wsCIm = new Float32Array(YIN_N);
 const wsDiff = new Float32Array(YIN_W + 2);
 const wsCmndf = new Float32Array(YIN_W + 2);
+const wsNd = new Float32Array(YIN_W + 2);
 
 /**
  * Exact FFT-accelerated YIN pitch detector on a single window starting at `startSample`.
@@ -226,6 +227,7 @@ export function yinDetectWindow(
     eTau = eTau - outS * outS + inS * inS;
     const d = Math.max(0, e0 + eTau - 2 * wsCRe[tau]);
     wsDiff[tau] = d;
+    wsNd[tau] = e0 + eTau > 1e-12 ? d / (e0 + eTau) : 1;
     runningSum += d;
     wsCmndf[tau] = runningSum > 1e-12 ? (d * tau) / runningSum : 1;
   }
@@ -255,6 +257,44 @@ export function yinDetectWindow(
 
   if (tauEstimate <= 1) {
     return { freq: 0, confidence: 0, rms, zcr };
+  }
+
+  // 倍音誤判定の是正（サブハーモニック確認）。
+  // 奇数倍音が弱い声（基音より 2 倍音が強い等）では半周期でも波形がほぼ重なり、
+  // CMNDF が閾値を切って 1 オクターブ上に化ける。3 倍音が突出すれば T/3 でも起きる。
+  // 候補 tau に対して 2tau / 3tau の近傍最小が「CMNDF で 0.55 倍未満」かつ
+  // 「正規化差分 nd が絶対量で 0.002 以上小さい」なら、真の周期はそちら。
+  // 本物の高音では nd[tau] 自体がほぼ 0 で絶対量の条件を満たさず、息混じりで
+  // nd が全体に大きい場合は CMNDF 比の条件を満たさないため、誤って下げない。
+  for (let iter = 0; iter < 3; iter++) {
+    let jumped = false;
+    for (const mult of [2, 3]) {
+      const center = tauEstimate * mult;
+      if (center > tauMax) continue;
+      const rad = Math.max(2, Math.round(center * 0.02));
+      let bestTau = -1;
+      let bestVal = Infinity;
+      for (
+        let tau = Math.max(tauMin, center - rad);
+        tau <= Math.min(tauMax, center + rad);
+        tau++
+      ) {
+        if (wsCmndf[tau] < bestVal) {
+          bestVal = wsCmndf[tau];
+          bestTau = tau;
+        }
+      }
+      if (bestTau <= 0) continue;
+      if (
+        bestVal < wsCmndf[tauEstimate] * 0.55 &&
+        wsNd[tauEstimate] - wsNd[bestTau] > 0.002
+      ) {
+        tauEstimate = bestTau;
+        jumped = true;
+        break;
+      }
+    }
+    if (!jumped) break;
   }
 
   const confidence = Math.max(0, Math.min(1, 1 - wsCmndf[tauEstimate]));
