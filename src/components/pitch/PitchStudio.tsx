@@ -720,7 +720,7 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
             </>
           ) : (
             <span className="hint-text">
-              上下ドラッグで音程変更 / 右ドラッグで範囲選択してプリセット適用 / ダブルクリックで吸着 / ?キーで操作一覧
+              上下ドラッグで音程変更 / 右ドラッグ・長押しで範囲選択してプリセット適用 / 二本指でズーム / ダブルクリックで吸着 / ?キーで操作一覧
             </span>
           )}
         </div>

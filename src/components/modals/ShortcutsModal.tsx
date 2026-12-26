@@ -25,7 +25,8 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ onClose }) => {
                 <li><strong>セント微調整:</strong> <code>Shift</code> を押しながらドラッグで滑らかに調整</li>
                 <li><strong>スケール吸着:</strong> ノートをダブルクリックでキー音階に即スナップ</li>
                 <li><strong>しゃくり分割:</strong> 「分割」ツールでノートの途中をクリックして切り分け</li>
-                <li><strong>範囲プリセット:</strong> 右ドラッグで範囲選択 → メニューから選ぶとその範囲のノートだけにプリセット適用。右クリック単体は1ノートだけ。ノート選択中に上部のプリセットを押しても範囲だけに適用されます</li>
+                <li><strong>範囲プリセット:</strong> 右ドラッグで範囲選択 → メニューから選ぶとその範囲のノートだけにプリセット適用。右クリック単体は1ノートだけ。ノート選択中に上部のプリセットを押しても範囲だけに適用されます。タッチでは長押ししてからドラッグ</li>
+                <li><strong>タッチ操作:</strong> 二本指ピンチで拡大縮小と移動、空きスペースのドラッグでスクロール。ドラッグ中に <code>Esc</code> で取り消し</li>
                 <li><strong>複数選択:</strong> <code>Shift</code>+クリックで追加選択、<code>Ctrl/Cmd + A</code> で全ノート選択</li>
                 <li><strong>Before/After聴き比べ:</strong> 左上の「ON/OFF」ボタンで原音と瞬時比較</li>
                 <li><strong>自動ハモリ:</strong> 「+ ハモリ生成」で3度/5度上のハモリトラックを即作成</li>
