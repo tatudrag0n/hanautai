@@ -3,10 +3,8 @@ import { flushSync } from "react-dom";
 import {
   Activity,
   AlignLeft,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Sliders,
   Upload,
   Volume2,
@@ -95,25 +93,6 @@ export const App: React.FC = () => {
       setTopTab((t) => (t === "pitch" ? t : "pitch"));
     }
   }, [uiMode]);
-  const [consoleHeight, setConsoleHeight] = useState(260);
-  // Mixer (volume faders) can be hidden entirely while pitch-editing;
-  // pro mode defaults to hidden, simple mode keeps the split view.
-  const [consoleHidden, setConsoleHidden] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem("hanautai-console-hidden");
-      if (saved !== null) return saved === "1";
-      return localStorage.getItem("hanautai-ui-mode") === "pro";
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem("hanautai-console-hidden", consoleHidden ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
-  }, [consoleHidden]);
   const [pitchSheet, setPitchSheet] = useState(false);
 
   // モバイル用ボトムシート: 開閉状態を html のクラスへ反映（CSS 側でスライド）
@@ -384,7 +363,7 @@ export const App: React.FC = () => {
 
       if (k === "v") {
         e.preventDefault();
-        setConsoleHidden((v) => !v);
+        setConsoleExpanded((v) => !v);
         return;
       }
 
@@ -419,24 +398,6 @@ export const App: React.FC = () => {
     updateProject,
     updateTrackPitch,
   ]);
-
-  const handleSplitterDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = consoleHeight;
-
-    const onMove = (ev: PointerEvent) => {
-      const dy = startY - ev.clientY;
-      const maxH = Math.max(280, window.innerHeight - 280);
-      setConsoleHeight(Math.max(250, Math.min(maxH, startH + dy)));
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
 
   const trackIdx = project.tracks.findIndex((t) => t.id === selectedTrackId);
   const stepTrack = (dir: -1 | 1) => {
@@ -583,10 +544,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className={`nav-tab ${consoleExpanded ? "active" : ""}`}
-            onClick={() => {
-              setConsoleHidden(false);
-              setConsoleExpanded(true);
-            }}
+            onClick={() => setConsoleExpanded(true)}
             title="ミキサー（音量フェーダー）を全画面で開く"
           >
             <Volume2 size={14} />
@@ -661,32 +619,6 @@ export const App: React.FC = () => {
           <span className="status-pill" title={statusMessage}>
             {statusMessage}
           </span>
-          <button
-            type="button"
-            className="mini-btn"
-            onClick={() => {
-              if (consoleExpanded) {
-                setConsoleExpanded(false);
-              } else {
-                setConsoleHidden((v) => !v);
-              }
-            }}
-            title="ミキサー（音量フェーダー）の表示/非表示を切り替え (Vキー)"
-          >
-            {consoleExpanded ? (
-              <>
-                <ChevronDown size={13} /> 分割表示
-              </>
-            ) : consoleHidden ? (
-              <>
-                <ChevronUp size={13} /> ミキサー表示
-              </>
-            ) : (
-              <>
-                <ChevronDown size={13} /> ミキサー非表示
-              </>
-            )}
-          </button>
         </div>
       </div>
 
@@ -858,22 +790,9 @@ export const App: React.FC = () => {
           </section>
         )}
 
-        {!consoleExpanded && !consoleHidden && (
-          <div
-            className="deck-splitter"
-            onPointerDown={handleSplitterDown}
-            title="上下ドラッグでエディタとミキサーの比率を調整"
-          >
-            <span className="splitter-grip" />
-          </div>
-        )}
-
-        {/* Bottom Mixing Console (hideable while pitch-editing) */}
-        {(consoleExpanded || !consoleHidden) && (
-        <section
-          className={`bottom-console ${consoleExpanded ? "expanded" : ""}`}
-          style={consoleExpanded ? undefined : { height: consoleHeight }}
-        >
+        {/* Mixer: only in the mixer tab, not duplicated under the editor */}
+        {consoleExpanded && (
+        <section className="bottom-console expanded">
           <MixerConsole
             tracks={project.tracks}
             master={project.master}

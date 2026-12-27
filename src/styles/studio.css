@@ -1606,7 +1606,8 @@ select {
 }
 
 .channel-strip {
-  width: 116px;
+  flex: 1 1 116px;
+  max-width: 240px;
   min-width: 116px;
   height: 100%;
   background: linear-gradient(180deg, #171c28 0%, #111620 100%);
