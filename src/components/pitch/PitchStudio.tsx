@@ -601,6 +601,22 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
             >
               + ハモリ (+5度)
             </button>
+            <button
+              type="button"
+              className="preset-chip harmony"
+              onClick={() => onGenerateHarmony(-4)}
+              title="このトラックを複製して3度下のハモリ（下ハモ）を自動生成"
+            >
+              + ハモリ (-3度)
+            </button>
+            <button
+              type="button"
+              className="preset-chip harmony"
+              onClick={() => onGenerateHarmony(-7)}
+              title="このトラックを複製して5度下のハモリ（下ハモ）を自動生成"
+            >
+              + ハモリ (-5度)
+            </button>
           </div>
         </div>
         </>

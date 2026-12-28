@@ -983,7 +983,7 @@ export function useStudioStore() {
         return {
           ...c,
           id: nextId("clip"),
-          name: `${c.name} (+${semitones}st)`,
+          name: `${c.name} (${semitones >= 0 ? "+" : ""}${semitones}st)`,
           blobs: shiftedBlobs,
           drawnPitch: [],
           processedChannels: processed,
@@ -993,7 +993,7 @@ export function useStudioStore() {
       const copyTrack: Track = {
         ...src,
         id,
-        name: `${src.name} ハモリ(+${semitones})`,
+        name: `${src.name} ハモリ(${semitones >= 0 ? "+" : ""}${semitones})`,
         role: "harmony",
         color,
         volumeDb: -5.5,
@@ -1007,7 +1007,7 @@ export function useStudioStore() {
 
       updateProject((prev) => ({ ...prev, tracks: [...prev.tracks, copyTrack] }));
       setSelectedTrackId(id);
-      setStatusMessage(`ハモリトラック (+${semitones}半音) を生成しました！`);
+      setStatusMessage(`ハモリトラック (${semitones >= 0 ? "+" : ""}${semitones}半音) を生成しました！`);
     },
     [project.tracks, updateProject],
   );
