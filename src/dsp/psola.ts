@@ -223,22 +223,18 @@ export function synthesizePsola(
     const formantSt = formants[frameIdx] ?? 0;
 
     if (!mark.voiced || targetMidi <= 0) {
-      // Unvoiced / consonant region: transparent OLA passthrough
+      // Unvoiced / consonant / breath region: copy the raw signal verbatim.
+      // OLA-resynthesizing noise-like material adds comb roughness that
+      // reads as hiss/buzz, and there is no pitch to correct here anyway.
       const halfW = Math.max(64, Math.round(mark.period));
       const startOut = Math.max(0, Math.round(tSyn) - halfW);
       const endOut = Math.min(len - 1, Math.round(tSyn) + halfW);
-      const centerOut = Math.round(tSyn);
-
       for (let i = startOut; i <= endOut; i++) {
-        const offset = i - centerOut;
-        const w = 0.5 * (1 + Math.cos((Math.PI * offset) / halfW));
-        const srcPos = Math.max(0, Math.min(len - 1, mark.sample + offset));
         for (let c = 0; c < numCh; c++) {
-          outChannels[c][i] += sampleLinear(rawChannels[c], srcPos) * w * gain;
+          outChannels[c][i] = rawChannels[c][i] * gain;
         }
-        winSum[i] += w;
+        winSum[i] = 1;
       }
-
       tSyn += halfW;
       continue;
     }
@@ -281,17 +277,60 @@ export function synthesizePsola(
     tSyn += tSynPeriod;
   }
 
-  // Normalize by accumulated window weights to eliminate any amplitude ripple
+  // Normalize by accumulated window weights to eliminate amplitude ripple.
+  // Cap the gain: where coverage is thin (onsets, voiced/unvoiced seams)
+  // 1/ws explodes and amplifies breath/noise into bursts.
   for (let i = 0; i < len; i++) {
     const ws = winSum[i];
-    if (ws > 1e-4) {
-      const inv = 1 / ws;
+    if (ws > 0.35) {
+      const inv = Math.min(1 / ws, 2);
       for (let c = 0; c < numCh; c++) {
         outChannels[c][i] *= inv;
       }
     } else {
       for (let c = 0; c < numCh; c++) {
         outChannels[c][i] = rawChannels[c][i];
+      }
+    }
+  }
+
+  // Blend toward the raw signal where the correction is tiny. Full PSOLA
+  // resynthesis of an already-in-tune note only adds grain duplication and
+  // mark-error buzz; below ~10 cents there is nothing to fix, and the mix
+  // fades in by ~50 cents of actual shift (formant shift counts too).
+  const frames = analysis.frames;
+  if (frames.length > 0) {
+    const weight = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      const frameIdx = Math.min(frames.length - 1, Math.floor(i / hopSize));
+      const f = frames[frameIdx];
+      if (!f.voiced || f.midi <= 0 || targetMidis[frameIdx] <= 0) {
+        weight[i] = 0;
+        continue;
+      }
+      const shiftCents = Math.abs(targetMidis[frameIdx] - f.midi) * 100;
+      const formantCents = Math.abs(formants[frameIdx] ?? 0) * 100;
+      // Flattening vibrato is an intentional edit even where the shift
+      // crosses zero, so a high vibratoCut keeps full resynthesis.
+      const amount = Math.max(shiftCents, formantCents, settings.vibratoCut * 60);
+      weight[i] = Math.max(0, Math.min(1, (amount - 10) / 40));
+    }
+    // Smooth the weight (~5ms) so blend seams do not click.
+    const smoothLen = Math.max(1, Math.round(sr * 0.005));
+    let acc = 0;
+    const smoothed = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      acc += weight[i];
+      if (i >= smoothLen) acc -= weight[i - smoothLen];
+      smoothed[i] = acc / Math.min(i + 1, smoothLen);
+    }
+    for (let i = 0; i < len; i++) {
+      const w = smoothed[i];
+      if (w >= 1) continue;
+      const gain = gains[Math.min(gains.length - 1, Math.floor(i / hopSize))] ?? 1;
+      for (let c = 0; c < numCh; c++) {
+        outChannels[c][i] =
+          rawChannels[c][i] * gain * (1 - w) + outChannels[c][i] * w;
       }
     }
   }
