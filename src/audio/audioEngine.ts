@@ -1578,16 +1578,23 @@ class StudioAudioEngine {
     const totalFrames = Math.max(sampleRate, Math.ceil((endSec - startSec) * sampleRate));
     const offline = new OfflineAudioContext(2, totalFrames, sampleRate);
 
+    // Render with 6dB headroom so the limiter/safety clipper never saturate
+    // (their distortion would be baked in); level is restored after render.
+    const HEADROOM_DB = 6;
+    const baseProject: StudioProject = {
+      ...project,
+      master: { ...project.master, volumeDb: project.master.volumeDb - HEADROOM_DB },
+    };
     const exportProject: StudioProject = options.soloTrackId
       ? {
-          ...project,
-          tracks: project.tracks.map((t) => ({
+          ...baseProject,
+          tracks: baseProject.tracks.map((t) => ({
             ...t,
             solo: t.id === options.soloTrackId,
             mute: t.id !== options.soloTrackId,
           })),
         }
-      : project;
+      : baseProject;
 
     const built = this.createGraphInContext(offline, exportProject);
 
@@ -1613,6 +1620,34 @@ class StudioAudioEngine {
       rendered.numberOfChannels > 1
         ? new Float32Array(rendered.getChannelData(1))
         : new Float32Array(outL);
+
+    // DynamicsCompressor limiter overshoots on transients and the safety
+    // WaveShaper hard-clamps anything above 1.0, baking clipping into the
+    // export. Guarantee the ceiling here: scale the whole mix down if the
+    // rendered peak exceeds it (never scale up).
+    // Sample-peak ceiling 1dB below the limiter ceiling so intersample
+    // (true) peaks stay under it too.
+    const ceilingDb = project.master.limiterEnabled
+      ? Math.min(project.master.limiterCeilingDb, -0.3) - 1
+      : -1.3;
+    const ceiling = dbToGain(ceilingDb);
+    let peak = 0;
+    for (let i = 0; i < outL.length; i++) {
+      const a = Math.abs(outL[i]);
+      const b = Math.abs(outR[i]);
+      if (a > peak) peak = a;
+      if (b > peak) peak = b;
+    }
+    if (peak > 0) {
+      // Restore the headroom, but never let the peak pass the ceiling.
+      const scale = Math.min(dbToGain(HEADROOM_DB), ceiling / peak);
+      if (scale !== 1) {
+        for (let i = 0; i < outL.length; i++) {
+          outL[i] *= scale;
+          outR[i] *= scale;
+        }
+      }
+    }
 
     return { channels: [outL, outR], sampleRate };
   }

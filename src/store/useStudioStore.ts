@@ -19,6 +19,7 @@ import {
   splitPitchBlob,
 } from "../dsp/pitchAnalysis";
 import { synthesizePsola } from "../dsp/psola";
+import { guessTrackRole } from "../dsp/trackRole";
 import { encodeWav } from "../dsp/wavExport";
 import { isHealthyAudio } from "../dsp/audioGuard";
 import {
@@ -1072,19 +1073,20 @@ export function useStudioStore() {
             const color = TRACK_COLORS[project.tracks.length % TRACK_COLORS.length];
             // 取り込んだ音源を勝手にピッチ補正（PSOLA）すると、歌モノ以外は
             // 粒状感のある「ガサついた」音になる。解析だけしておいて補正は OFF で始める。
-            const pitch = { ...defaultPitchSettings("vocal"), enabled: false };
+            const role = guessTrackRole(file.name);
+            const pitch = { ...defaultPitchSettings(role), enabled: false };
             const clip = buildClipFromAudio({
               name: file.name.replace(/\.[^.]+$/, ""),
               channels,
               sampleRate,
               startTime,
               pitchSettings: pitch,
-              runPitchAnalysis: true,
+              runPitchAnalysis: role === "vocal" || role === "harmony",
             });
             const newTrack: Track = {
               id: newId,
               name: file.name.replace(/\.[^.]+$/, ""),
-              role: "vocal",
+              role,
               color,
               trimDb: 0,
               phaseInvert: false,
@@ -1096,7 +1098,7 @@ export function useStudioStore() {
               sendReverb: 0,
               sendDelay: 0,
               pitch,
-              fx: cleanTrackFx("vocal"),
+              fx: cleanTrackFx(role),
               clips: [clip],
             };
             updateProject((prev) => ({
