@@ -46,7 +46,7 @@ HanautAIはMCP（Model Context Protocol）サーバーとしても動きます�
 
 エンドポイントは `https://hanautai.mct-official.com/mcp`（Streamable HTTP）。認証は `Authorization: Bearer <接続トークン>` ヘッダのみで、トークンをURLに入れる方式は使っていません。
 
-### ツール一覧（27件）
+### ツール一覧（37件）
 
 - 読む: `get_project_overview` / `get_track` / `analyze_audio`（ピッチ偏差・キー・テンポ・RMS/peak/crest・帯域エネルギー・無音/クリップ率）/ `list_notes` / `list_presets` / `analyze_tempo`
 - ノート編集: `edit_notes`（一括移調・セント調整・スケール吸着・補正率/ビブラート/フォルマント/ゲイン上書き・分割・リセット）
@@ -54,6 +54,20 @@ HanautAIはMCP（Model Context Protocol）サーバーとしても動きます�
 - 生成・自動化: `create_harmony_track` / `add_track` / `auto_mix` / `detect_key` / `stretch_clip_to_tempo`
 - 参照ノート: `apply_reference_notes` / `create_harmony_from_reference`（下記）
 - 操作: `select_and_view` / `transport`（再生・停止・シーク）/ `undo` / `redo` / `apply_batch`（複数操作を原子的に適用しundo1回分）/ `delete_track` / `delete_clip`（`confirm:true` 必須）
+- 仕上げ・編集（2026-12-30追加）: `align_to_guide`（ガイド整列）/ `set_cleanup`（ゲート・ブレス・ノイズ）/ `set_automation`（音量/パン/センド）/ `create_harmony_voices`（複数声・コード指定・コーラス増殖）/ `split_clip` / `set_clip_fades` / `select_take`（コンピング）/ `measure_loudness`（LUFS/TP）/ `apply_mastering` / `export_midi_notes`。`edit_notes` はタイミング移動・伸縮・歯擦音ゲインにも対応
+
+### 追加機能（2026-12-30、DAW/プラグイン調査の上位機能）
+
+- ノート単位タイミング編集（移動/伸縮）＋ガイドトラック自動整列
+- テイク/コンピング、パンチイン/ループ録音、カウントイン
+- オートメーション（音量/パン/センド、再生・書き出し反映）
+- クリーンアップ（ゲート/ブレス低減/ノイズ低減/無音ゲート）
+- ハモリ強化（上下一括・4声・コード指定・コーラス増殖）
+- LUFS/TP測定、正規化書き出し、MP3書き出し（WebCodecs対応ブラウザ）、ステム一括書き出し
+- AIマスタリング（プロファイル/リファレンス音源マッチング）
+- クリップ分割/クロスフェード、プロジェクト自動保存（IndexedDB）
+- Audio-to-MIDI書き出し、歯擦音分離編集、Flex-Tune
+- ステム分離（Phase 2）はモデル容量・ライセンス検証が別途必要なため未実装
 
 ### セキュリティ
 

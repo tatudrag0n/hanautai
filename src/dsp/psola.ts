@@ -48,6 +48,18 @@ export function compileTargetPitchCurve(
     const f = frames[i];
     if (!f.voiced || f.midi <= 0) {
       targetMidis[i] = 0;
+      // Sibilant/consonant editing: unvoiced material near a note takes
+      // that note's sibilantGainDb (separate from the voiced gain).
+      let nearest: PitchBlob | null = null;
+      let nearestDist = Infinity;
+      for (const b of sortedBlobs) {
+        const dist = f.time < b.startTime ? b.startTime - f.time
+          : f.time > b.endTime ? f.time - b.endTime : 0;
+        if (dist < nearestDist) { nearestDist = dist; nearest = b; }
+      }
+      if (nearest && nearestDist <= 0.15 && Math.abs(nearest.sibilantGainDb ?? 0) > 0.01) {
+        gains[i] = Math.pow(10, Math.max(-40, Math.min(12, nearest.sibilantGainDb ?? 0)) / 20);
+      }
       continue;
     }
 
@@ -93,7 +105,14 @@ export function compileTargetPitchCurve(
         );
 
     const deviation = f.midi - rawCenter;
-    const blendedCenter = rawCenter + (targetCenter - rawCenter) * corr;
+    // Flex-Tune: notes already within ~25 cents of target are corrected
+    // less, ramping to full correction by ~75 cents off.
+    const flex = Math.max(0, Math.min(1, settings.flexTune ?? 0));
+    const offCents = Math.abs(targetCenter - rawCenter) * 100;
+    const flexScale = flex > 0
+      ? 1 - flex * Math.max(0, Math.min(1, (75 - offCents) / 50)) * 0.85
+      : 1;
+    const blendedCenter = rawCenter + (targetCenter - rawCenter) * corr * flexScale;
     let desiredMidi = blendedCenter + deviation * vibScale;
 
     // Apply freehand drawn pitch curve if near any drawn control point
@@ -177,8 +196,9 @@ export function synthesizePsola(
   const hasPerBlobFormant = blobs.some(
     (b) => b.formantOverride !== null && Math.abs(b.formantOverride) > 0.05,
   );
+  const hasSibilantEdit = blobs.some((b) => Math.abs(b.sibilantGainDb ?? 0) > 0.01);
   const bypassAll =
-    (!settings.enabled || settings.bypass) && !hasPerBlobGain && !hasPerBlobFormant;
+    (!settings.enabled || settings.bypass) && !hasPerBlobGain && !hasPerBlobFormant && !hasSibilantEdit;
 
   if (bypassAll || analysis.marks.length === 0) {
     return rawChannels.map((ch) => new Float32Array(ch));

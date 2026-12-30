@@ -3224,3 +3224,11 @@ Pitch preset strip（横スクロール1段）
     justify-content: center;
   }
 }
+
+/* Feature additions: cleanup strip, chord/guide inputs, record mode, LUFS */
+.cleanup-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 2px 0}
+.cleanup-label{font-size:11px;opacity:.75;white-space:nowrap}
+.chord-input{width:92px;padding:4px 6px;border:1px solid var(--border,#334155);background:transparent;color:inherit;border-radius:0;font-size:12px}
+.guide-select,.record-mode-select,.master-lufs-target select{padding:3px 4px;border:1px solid var(--border,#334155);background:transparent;color:inherit;border-radius:0;font-size:12px}
+.master-lufs-target{display:flex;align-items:center;gap:6px;font-size:11px;justify-content:center;padding:2px 0}
+.automation-tools select{padding:3px 4px;border:1px solid var(--border,#334155);background:transparent;color:inherit;border-radius:0;font-size:12px}

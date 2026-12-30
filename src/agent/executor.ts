@@ -5,6 +5,7 @@ import {
   analyzeAudioOp,
   analyzeTempoOp,
   applyProjectOp,
+  exportMidiNotesOp,
   findTrack,
   listNotes,
   listPresets,
@@ -12,6 +13,8 @@ import {
   trackDetails,
   type OpContext,
 } from "./projectOps";
+import { measureLoudness } from "../dsp/loudness";
+import { planProfileMastering } from "../audio/mastering";
 import {
   BATCHABLE_TOOLS,
   isToolName,
@@ -77,6 +80,8 @@ const READ_TOOLS = new Set<ToolName>([
   "list_notes",
   "list_presets",
   "analyze_tempo",
+  "measure_loudness",
+  "export_midi_notes",
 ]);
 
 export class AgentExecutor {
@@ -199,6 +204,23 @@ export class AgentExecutor {
           return listPresets(args as ToolArgs<"list_presets">);
         case "analyze_tempo":
           return analyzeTempoOp(api.project, args as ToolArgs<"analyze_tempo">, ctx);
+        case "export_midi_notes":
+          return exportMidiNotesOp(api.project, args as ToolArgs<"export_midi_notes">);
+        case "measure_loudness": {
+          const a = args as ToolArgs<"measure_loudness">;
+          const { channels, sampleRate } = await audioEngine.renderMixOffline(
+            api.project,
+            a.trackId ? { soloTrackId: a.trackId } : {},
+          );
+          const report = measureLoudness(channels, sampleRate);
+          const fmt = (v: number) => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
+          return {
+            trackId: a.trackId ?? null,
+            integratedLufs: fmt(report.integratedLufs),
+            truePeakDb: fmt(report.truePeakDb),
+            samplePeakDb: fmt(report.samplePeakDb),
+          };
+        }
         default:
           throw new AgentToolError(`Tool "${tool}" is not readable.`);
       }
@@ -226,6 +248,22 @@ export class AgentExecutor {
     }
 
     switch (tool) {
+      case "apply_mastering": {
+        const a = args as ToolArgs<"apply_mastering">;
+        const { channels, sampleRate } = await audioEngine.renderMixOffline(api.project);
+        const plan = planProfileMastering(
+          channels,
+          sampleRate,
+          api.project.master,
+          a.profile ?? "loud",
+          a.strength ?? 0.7,
+        );
+        api.commitAgentProject(
+          { ...api.project, master: plan.master },
+          { statusMessage: `AIエージェント: マスタリング適用 — ${plan.summary}` },
+        );
+        return { profile: a.profile ?? "loud", summary: plan.summary, master: plan.master };
+      }
       case "select_and_view": {
         const a = args as ToolArgs<"select_and_view">;
         let trackId = a.trackId;

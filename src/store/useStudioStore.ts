@@ -20,6 +20,15 @@ import {
 } from "../dsp/pitchAnalysis";
 import { synthesizePsola } from "../dsp/psola";
 import { guessTrackRole } from "../dsp/trackRole";
+import { applyCleanup, defaultCleanup } from "../dsp/cleanup";
+import { alignBlobsToGuide, hasTimingEdits, warpNoteTiming } from "../dsp/timing";
+import { chorusVoices, harmonyTargetMidi, parseChord, HARMONY_PRESETS, type HarmonyVoiceSpec } from "../dsp/harmony";
+import { blobsToMidiNotes, encodeMidiFile } from "../dsp/midiExport";
+import { applyGainDb, measureLoudness, normalizationGainDb } from "../dsp/loudness";
+import { encodeMp3 } from "../dsp/mp3Export";
+import { planProfileMastering, planReferenceMastering } from "../audio/mastering";
+import { upsertAutomationPoint } from "../dsp/automation";
+import { loadAutosave, saveAutosave } from "./projectAutosave";
 import { encodeWav } from "../dsp/wavExport";
 import { isHealthyAudio } from "../dsp/audioGuard";
 import {
@@ -32,6 +41,8 @@ import {
 } from "../ui/feedback";
 import type {
   AudioClip,
+  AutomationParam,
+  CleanupSettings,
   FxModuleId,
   MasterSettings,
   PitchBlob,
@@ -254,6 +265,8 @@ export function useStudioStore() {
   const [isRecording, setIsRecording] = useState(false);
   const [metronome, setMetronome] = useState(false);
   const [micMonitor, setMicMonitor] = useState(false);
+  const [countInEnabled, setCountInEnabled] = useState(true);
+  const [recordMode, setRecordMode] = useState<"normal" | "punch" | "loop">("normal");
   const [micLiveAutotune, setMicLiveAutotune] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string>("準備完了 — ▶ 再生またはマイク録音で試せます");
 
@@ -333,14 +346,22 @@ export function useStudioStore() {
   const reprocessTrackPitch = useCallback(
     (track: Track): Track => {
       const clips = track.clips.map((clip) => {
-        if (!clip.analysis) return clip;
-        const processed = synthesizePsola(
-          clip.rawChannels,
-          clip.analysis,
-          clip.blobs,
-          track.pitch,
-          clip.drawnPitch,
-        );
+        if (!clip.analysis && !track.cleanup?.enabled) return clip;
+        let processed = clip.analysis
+          ? synthesizePsola(
+              clip.rawChannels,
+              clip.analysis,
+              clip.blobs,
+              track.pitch,
+              clip.drawnPitch,
+            )
+          : clip.rawChannels.map((c) => c.slice());
+        if (hasTimingEdits(clip.blobs)) {
+          processed = warpNoteTiming(processed, clip.sampleRate, clip.blobs).channels;
+        }
+        if (track.cleanup?.enabled) {
+          processed = applyCleanup(processed, clip.sampleRate, track.cleanup, clip.analysis).channels;
+        }
         return {
           ...clip,
           processedChannels: isHealthyAudio(processed) ? processed : null,
@@ -814,21 +835,63 @@ export function useStudioStore() {
         return;
       }
 
-      const clip = buildClipFromAudio({
-        name: `録音 Take ${targetTrack.clips.length + 1}`,
-        channels,
-        sampleRate,
-        startTime: recordStartTimeRef.current,
-        pitchSettings: targetTrack.pitch,
-        runPitchAnalysis: true,
-      });
+      const takeGroupId = nextId("takes");
+      const loopSpan =
+        project.loop.enabled && project.loop.endTime > project.loop.startTime
+          ? project.loop.endTime - project.loop.startTime
+          : 0;
+      const totalSec = channels[0].length / sampleRate;
+      const newClips: AudioClip[] = [];
+      if (recordMode === "loop" && loopSpan > 0.5 && totalSec > loopSpan * 1.2) {
+        // Loop recording: split into one take per pass, last take active.
+        const passes = Math.floor(totalSec / loopSpan);
+        for (let i = 0; i < passes; i++) {
+          const startSample = Math.floor(i * loopSpan * sampleRate);
+          const endSample = Math.min(channels[0].length, Math.floor((i + 1) * loopSpan * sampleRate));
+          const takeChannels = channels.map((ch) => ch.slice(startSample, endSample));
+          const take = buildClipFromAudio({
+            name: `録音 Take ${targetTrack.clips.length + i + 1}`,
+            channels: takeChannels,
+            sampleRate,
+            startTime: project.loop.startTime,
+            pitchSettings: targetTrack.pitch,
+            runPitchAnalysis: true,
+          });
+          take.takeGroupId = takeGroupId;
+          take.muted = i !== passes - 1;
+          newClips.push(take);
+        }
+      } else {
+        const clip = buildClipFromAudio({
+          name: `録音 Take ${targetTrack.clips.length + 1}`,
+          channels,
+          sampleRate,
+          startTime: recordStartTimeRef.current,
+          pitchSettings: targetTrack.pitch,
+          runPitchAnalysis: true,
+        });
+        clip.takeGroupId = takeGroupId;
+        newClips.push(clip);
+      }
+      const clip = newClips[newClips.length - 1];
 
       updateTrack(
         targetTrack.id,
         (t) => ({
           ...t,
           pitch: { ...t.pitch, enabled: true },
-          clips: [...t.clips, clip],
+          clips: [
+            // Punch-in: existing clips overlapping the punch range become
+            // alternate (muted) takes of the same group.
+            ...t.clips.map((c) => {
+              const overlaps =
+                recordMode === "punch" &&
+                c.startTime < clip.startTime + clip.duration &&
+                c.startTime + c.duration > clip.startTime;
+              return overlaps ? { ...c, muted: true, takeGroupId } : c;
+            }),
+            ...newClips,
+          ],
         }),
         { recordHistory: true },
       );
@@ -836,7 +899,9 @@ export function useStudioStore() {
       setSelectedClipId(clip.id);
       setTopTab("pitch");
       setStatusMessage(
-        `録音完了 (${clip.duration.toFixed(1)}s / ${clip.blobs.length} ノート検出)`,
+        newClips.length > 1
+          ? `ループ録音完了 — ${newClips.length}テイクを記録し、最後のテイクを採用中（テイク切替で比較できます）`
+          : `録音完了 (${clip.duration.toFixed(1)}s / ${clip.blobs.length} ノート検出)`,
       );
       notify(
         "success",
@@ -851,6 +916,10 @@ export function useStudioStore() {
     if (!armedTrack) return;
 
     try {
+      if (countInEnabled) {
+        setStatusMessage("カウントイン...");
+        await audioEngine.playCountIn(project.bpm, project.timeSig, 1);
+      }
       const scaleMask = getScaleMask(
         armedTrack.pitch.keyRoot,
         armedTrack.pitch.scale,
@@ -862,10 +931,16 @@ export function useStudioStore() {
         correction: armedTrack.pitch.correction,
         scaleMask,
       });
-      recordStartTimeRef.current = audioEngine.getPlayheadTime();
+      const useLoopRange =
+        (recordMode === "punch" || recordMode === "loop") &&
+        project.loop.enabled &&
+        project.loop.endTime > project.loop.startTime;
+      recordStartTimeRef.current = useLoopRange
+        ? project.loop.startTime
+        : audioEngine.getPlayheadTime();
       recordTargetTrackRef.current = armedTrack.id;
       setIsRecording(true);
-      if (!audioEngine.getIsPlaying()) {
+      if (!audioEngine.getIsPlaying() || useLoopRange) {
         await audioEngine.play(project, recordStartTimeRef.current);
         setIsPlaying(true);
       }
@@ -880,6 +955,8 @@ export function useStudioStore() {
     isRecording,
     micLiveAutotune,
     micMonitor,
+    countInEnabled,
+    recordMode,
     project,
     selectedTrack,
     updateTrack,
@@ -1138,45 +1215,109 @@ export function useStudioStore() {
 
   // ---- Export WAV / Save JSON ----
 
+  const downloadBlob = useCallback((blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }, []);
+
   const exportWavMix = useCallback(
-    async (options: { loopOnly?: boolean; soloTrackId?: string; label?: string } = {}) => {
+    async (
+      options: {
+        loopOnly?: boolean;
+        soloTrackId?: string;
+        label?: string;
+        format?: "wav" | "mp3";
+        normalizeLufs?: number | null;
+      } = {},
+    ) => {
       try {
-        setStatusMessage("高品質ミックスWAVをレンダリング中...");
+        const format = options.format ?? "wav";
+        setStatusMessage(`高品質ミックス${format.toUpperCase()}をレンダリング中...`);
         setProgress("ミックスを計算しています…", 0.12);
-        const { channels, sampleRate } = await audioEngine.renderMixOffline(
-          project,
-          options,
-        );
-        setProgress("WAVファイルに変換しています…", 0.72);
-        const wavBuf = encodeWav(channels, sampleRate, 16);
-        setProgress("ファイルを保存しています…", 0.94);
-        const blob = new Blob([wavBuf], { type: "audio/wav" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
+        const rendered = await audioEngine.renderMixOffline(project, options);
+        let channels = rendered.channels;
+        const sampleRate = rendered.sampleRate;
+        const targetLufs = options.normalizeLufs ?? project.master.targetLufs ?? null;
+        let loudnessNote = "";
+        if (targetLufs !== null && targetLufs !== undefined) {
+          const gainDb = normalizationGainDb(channels, sampleRate, targetLufs, -1);
+          channels = applyGainDb(channels, gainDb);
+          const after = measureLoudness(channels, sampleRate);
+          loudnessNote = ` / ${after.integratedLufs.toFixed(1)} LUFS, TP ${after.truePeakDb.toFixed(1)}dB`;
+        }
+        setProgress(`${format.toUpperCase()}ファイルに変換しています…`, 0.72);
         const suffix = options.label ?? (options.loopOnly ? "loop" : "mix");
-        a.download = `${project.name.replace(/\s+/g, "_")}_${suffix}.wav`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        const baseName = `${project.name.replace(/\s+/g, "_")}_${suffix}`;
+        if (format === "mp3") {
+          const mp3 = await encodeMp3(channels, sampleRate);
+          downloadBlob(new Blob([mp3.buffer as ArrayBuffer], { type: "audio/mpeg" }), `${baseName}.mp3`);
+        } else {
+          const wavBuf = encodeWav(channels, sampleRate, 16);
+          downloadBlob(new Blob([wavBuf], { type: "audio/wav" }), `${baseName}.wav`);
+        }
         clearProgress();
-        setStatusMessage("WAVファイルを書き出しました！");
+        setStatusMessage(`${format.toUpperCase()}ファイルを書き出しました！${loudnessNote}`);
         notify(
           "success",
-          `${project.name} のWAVを書き出しました。ダウンロードフォルダを確認してください。`,
+          `${project.name} の${format.toUpperCase()}を書き出しました${loudnessNote}。ダウンロードフォルダを確認してください。`,
           "書き出し完了",
         );
       } catch (err) {
         clearProgress();
         const info = friendlyExportError(err);
-        setStatusMessage(`WAV書き出しエラー: ${info.title}`);
+        setStatusMessage(`書き出しエラー: ${info.title}`);
         notify("error", info.message, info.title);
       }
     },
-    [project],
+    [project, downloadBlob],
   );
 
-  const exportProjectJson = useCallback(() => {
-    const serializable = {
+  /** Export every audible track as its own stem file (sequential downloads). */
+  const exportStems = useCallback(
+    async (format: "wav" | "mp3" = "wav") => {
+      const tracks = project.tracks.filter((t) => t.clips.some((c) => !c.muted));
+      if (tracks.length === 0) {
+        setStatusMessage("ステム書き出し: クリップのあるトラックがありません");
+        return;
+      }
+      for (const track of tracks) {
+        await exportWavMix({ soloTrackId: track.id, label: `stem-${track.name}`, format });
+        await new Promise((r) => setTimeout(r, 350));
+      }
+      setStatusMessage(`ステム${tracks.length}本を書き出しました`);
+    },
+    [project.tracks, exportWavMix],
+  );
+
+  /** Audio-to-MIDI for the selected track's notes. */
+  const exportMidi = useCallback(
+    (trackId?: string) => {
+      const track =
+        project.tracks.find((t) => t.id === trackId) ?? selectedTrack;
+      if (!track) return;
+      const notes = track.clips
+        .filter((c) => !c.muted)
+        .flatMap((c) => blobsToMidiNotes(c.blobs, c.startTime));
+      if (notes.length === 0) {
+        setStatusMessage("MIDI書き出し: ノートがありません（ピッチ解析済みクリップが必要です）");
+        return;
+      }
+      const midi = encodeMidiFile(notes, project.bpm, track.name);
+      downloadBlob(
+        new Blob([midi.buffer as ArrayBuffer], { type: "audio/midi" }),
+        `${project.name.replace(/\s+/g, "_")}_${track.name}.mid`,
+      );
+      setStatusMessage(`MIDIを書き出しました（${notes.length}ノート）`);
+    },
+    [project, selectedTrack, downloadBlob],
+  );
+
+  const serializeProject = useCallback(() => {
+    return {
       version: 2,
       name: project.name,
       bpm: project.bpm,
@@ -1201,9 +1342,15 @@ export function useStudioStore() {
           drawnPitch: c.drawnPitch,
           // Encode PCM compactly as base64 wav inside JSON for full project portability
           wavBase64: arrayBufferToBase64(encodeWav(c.rawChannels, c.sampleRate, 16)),
+          muted: c.muted ?? false,
+          takeGroupId: c.takeGroupId,
         })),
       })),
     };
+  }, [project]);
+
+  const exportProjectJson = useCallback(() => {
+    const serializable = serializeProject();
     const blob = new Blob([JSON.stringify(serializable)], {
       type: "application/json",
     });
@@ -1214,7 +1361,7 @@ export function useStudioStore() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
     setStatusMessage("プロジェクトを保存しました (.hanautai.json)");
-  }, [project]);
+  }, [project, serializeProject]);
 
   const importProjectJson = useCallback(async (file: File) => {
     try {
@@ -1246,6 +1393,8 @@ export function useStudioStore() {
             built.gainDb = rc.gainDb ?? 0;
             built.fadeIn = rc.fadeIn ?? 0.01;
             built.fadeOut = rc.fadeOut ?? 0.02;
+            built.muted = rc.muted ?? false;
+            built.takeGroupId = rc.takeGroupId;
             if (Array.isArray(rc.blobs) && rc.blobs.length > 0 && built.analysis) {
               built.blobs = rc.blobs;
               built.drawnPitch = rc.drawnPitch ?? [];
@@ -1325,6 +1474,336 @@ export function useStudioStore() {
     setStatusMessage("空の新規プロジェクトを作成しました（音声ファイルをドロップするか録音できます）");
   }, []);
 
+
+  // ---- Timing / guide alignment ----
+  const setNoteTiming = useCallback(
+    (trackId: string, clipId: string, blobIds: string[] | null, shiftSec: number, stretch = 1) => {
+      updateClipBlobs(trackId, clipId, (blobs) =>
+        blobs.map((b) =>
+          !blobIds || blobIds.includes(b.id)
+            ? { ...b, timingShiftSec: Math.max(-0.5, Math.min(0.5, shiftSec)), timingStretch: Math.max(0.5, Math.min(2, stretch)) }
+            : b,
+        ),
+      );
+      setStatusMessage(`ノートタイミングを調整しました（${shiftSec >= 0 ? "+" : ""}${Math.round(shiftSec * 1000)}ms）`);
+    },
+    [updateClipBlobs],
+  );
+
+  const alignClipToGuide = useCallback(
+    (trackId: string, clipId: string, guideTrackId: string, strength = 1, alignEnds = false) => {
+      const track = project.tracks.find((t) => t.id === trackId);
+      const guide = project.tracks.find((t) => t.id === guideTrackId);
+      const clip = track?.clips.find((c) => c.id === clipId) ?? track?.clips[0];
+      const guideClip = guide?.clips.find((c) => !c.muted) ?? guide?.clips[0];
+      if (!track || !guide || !clip || !guideClip || guideClip.blobs.length === 0) {
+        setStatusMessage("ガイド整列: ガイドトラックにノートがありません");
+        return;
+      }
+      // Guide onsets are on the timeline; convert to clip-local time.
+      const guideBlobs = guideClip.blobs.map((b) => ({
+        ...b,
+        startTime: b.startTime + guideClip.startTime - clip.startTime,
+        endTime: b.endTime + guideClip.startTime - clip.startTime,
+      }));
+      const result = alignBlobsToGuide(clip.blobs, guideBlobs, { strength, alignEnds });
+      updateClipBlobs(trackId, clip.id, () => result.blobs);
+      setStatusMessage(
+        `ガイド整列完了 — ${result.matched}ノートを「${guide.name}」に合わせました（平均${result.meanShiftMs.toFixed(0)}ms / 最大${result.maxShiftMs.toFixed(0)}ms）`,
+      );
+    },
+    [project.tracks, updateClipBlobs],
+  );
+
+  // ---- Cleanup / automation ----
+  const updateCleanup = useCallback(
+    (trackId: string, patch: Partial<CleanupSettings>, recordHistory = true) => {
+      updateTrack(
+        trackId,
+        (t) => ({ ...t, cleanup: { ...defaultCleanup(), ...t.cleanup, ...patch } }),
+        { recordHistory, reprocessPitch: true },
+      );
+    },
+    [updateTrack],
+  );
+
+  const setAutomationPoint = useCallback(
+    (trackId: string, param: AutomationParam, time: number, value: number) => {
+      updateTrack(
+        trackId,
+        (t) => ({
+          ...t,
+          automation: {
+            ...t.automation,
+            [param]: upsertAutomationPoint(t.automation?.[param], { time, value }, param),
+          },
+        }),
+        { recordHistory: true },
+      );
+      setStatusMessage(`オートメーション点を追加しました（${param} @ ${time.toFixed(2)}s）`);
+    },
+    [updateTrack],
+  );
+
+  const clearAutomation = useCallback(
+    (trackId: string, param?: AutomationParam) => {
+      updateTrack(
+        trackId,
+        (t) => ({
+          ...t,
+          automation: param ? { ...t.automation, [param]: [] } : {},
+        }),
+        { recordHistory: true },
+      );
+    },
+    [updateTrack],
+  );
+
+  // ---- Harmony voices / chorus ----
+  const generateHarmonyVoices = useCallback(
+    (
+      sourceTrackId: string,
+      voices: HarmonyVoiceSpec[],
+      chordName?: string,
+    ): string[] => {
+      const src = project.tracks.find((t) => t.id === sourceTrackId);
+      if (!src || voices.length === 0) return [];
+      const chord = chordName ? parseChord(chordName) : null;
+      if (chordName && !chord) {
+        setStatusMessage(`コード「${chordName}」を解釈できませんでした（例: C, Am, F#m7）`);
+        return [];
+      }
+      const created: Track[] = [];
+      voices.forEach((voice, vi) => {
+        const id = nextId("track");
+        const color = TRACK_COLORS[(project.tracks.length + vi) % TRACK_COLORS.length];
+        const clonedPitch: PitchSettings = {
+          ...src.pitch,
+          enabled: true,
+          bypass: false,
+          correction: 0.94,
+          retuneSpeedMs: 25,
+          vibratoCut: 0.35,
+          formantShift: (src.pitch.formantShift ?? 0) + voice.formantShift,
+        };
+        const clonedClips: AudioClip[] = src.clips
+          .filter((c) => !c.muted)
+          .map((c) => {
+            const shiftedBlobs = c.blobs.map((b) => ({
+              ...b,
+              id: nextId("blob"),
+              targetMidi:
+                harmonyTargetMidi(b.targetMidi, voice.semitones, clonedPitch, chord) +
+                voice.detuneCents / 100,
+            }));
+            const synthesized = c.analysis
+              ? synthesizePsola(c.rawChannels, c.analysis, shiftedBlobs, clonedPitch, [])
+              : null;
+            return {
+              ...c,
+              id: nextId("clip"),
+              name: `${c.name} ${voice.label}`,
+              startTime: c.startTime + voice.delayMs / 1000,
+              blobs: shiftedBlobs,
+              drawnPitch: [],
+              muted: false,
+              processedChannels: isHealthyAudio(synthesized) ? synthesized : null,
+            };
+          });
+        created.push({
+          ...src,
+          id,
+          name: `${src.name} ${voice.label}${chordName ? ` (${chordName})` : ""}`,
+          role: "harmony",
+          color,
+          volumeDb: voice.volumeDb,
+          pan: voice.pan,
+          armed: false,
+          automation: undefined,
+          sendReverb: Math.min(1, src.sendReverb + 0.14),
+          pitch: clonedPitch,
+          fx: defaultTrackFx("harmony"),
+          clips: clonedClips,
+        });
+      });
+      updateProject((prev) => ({ ...prev, tracks: [...prev.tracks, ...created] }), true);
+      if (created[0]) setSelectedTrackId(created[0].id);
+      setStatusMessage(`ハモリ${created.length}声を生成しました${chordName ? `（コード ${chordName}）` : ""}`);
+      return created.map((t) => t.id);
+    },
+    [project.tracks, updateProject],
+  );
+
+  const generateHarmonyPreset = useCallback(
+    (sourceTrackId: string, presetId: string, chordName?: string) => {
+      if (presetId.startsWith("chorus")) {
+        const count = Number(presetId.replace("chorus", "")) || 4;
+        return generateHarmonyVoices(sourceTrackId, chorusVoices(count), chordName);
+      }
+      const voices = HARMONY_PRESETS[presetId];
+      if (!voices) return [];
+      return generateHarmonyVoices(sourceTrackId, voices, chordName);
+    },
+    [generateHarmonyVoices],
+  );
+
+  // ---- Clip editing / comping ----
+  const splitClipAtTime = useCallback(
+    (trackId: string, clipId: string, timeSec: number) => {
+      const track = project.tracks.find((t) => t.id === trackId);
+      const clip = track?.clips.find((c) => c.id === clipId);
+      if (!track || !clip) return;
+      const rel = timeSec - clip.startTime;
+      if (rel <= 0.05 || rel >= clip.duration - 0.05) {
+        setStatusMessage("クリップ分割: 分割位置が端すぎます");
+        return;
+      }
+      const fade = Math.min(0.01, rel / 2, (clip.duration - rel) / 2);
+      const left: AudioClip = { ...clip, duration: rel, fadeOut: fade };
+      const right: AudioClip = {
+        ...clip,
+        id: nextId("clip"),
+        name: `${clip.name} (2)`,
+        startTime: clip.startTime + rel,
+        offset: clip.offset + rel,
+        duration: clip.duration - rel,
+        fadeIn: fade,
+      };
+      updateTrack(
+        trackId,
+        (t) => ({ ...t, clips: t.clips.flatMap((c) => (c.id === clipId ? [left, right] : [c])) }),
+        { recordHistory: true },
+      );
+      setSelectedClipId(right.id);
+      setStatusMessage(`クリップを ${timeSec.toFixed(2)}s で分割しました`);
+    },
+    [project.tracks, updateTrack],
+  );
+
+  const setClipFades = useCallback(
+    (trackId: string, clipId: string, fadeIn: number, fadeOut: number) => {
+      updateTrack(
+        trackId,
+        (t) => ({
+          ...t,
+          clips: t.clips.map((c) =>
+            c.id === clipId
+              ? { ...c, fadeIn: Math.max(0, Math.min(c.duration / 2, fadeIn)), fadeOut: Math.max(0, Math.min(c.duration / 2, fadeOut)) }
+              : c,
+          ),
+        }),
+        { recordHistory: true },
+      );
+    },
+    [updateTrack],
+  );
+
+  /** Crossfade two adjacent clips on a track by extending fades. */
+  const crossfadeClips = useCallback(
+    (trackId: string, clipId: string, fadeSec = 0.05) => {
+      const track = project.tracks.find((t) => t.id === trackId);
+      if (!track) return;
+      const sorted = [...track.clips].sort((a, b) => a.startTime - b.startTime);
+      const idx = sorted.findIndex((c) => c.id === clipId);
+      const clip = sorted[idx];
+      const next = sorted[idx + 1];
+      if (!clip || !next) {
+        setStatusMessage("クロスフェード: 次のクリップがありません");
+        return;
+      }
+      updateTrack(
+        trackId,
+        (t) => ({
+          ...t,
+          clips: t.clips.map((c) =>
+            c.id === clip.id ? { ...c, fadeOut: fadeSec }
+            : c.id === next.id ? { ...c, fadeIn: fadeSec }
+            : c,
+          ),
+        }),
+        { recordHistory: true },
+      );
+      setStatusMessage(`クロスフェードを設定しました（${Math.round(fadeSec * 1000)}ms）`);
+    },
+    [project.tracks, updateTrack],
+  );
+
+  /** Comping: make one take active, mute the rest of its group. */
+  const selectTake = useCallback(
+    (trackId: string, clipId: string) => {
+      const track = project.tracks.find((t) => t.id === trackId);
+      const clip = track?.clips.find((c) => c.id === clipId);
+      if (!track || !clip) return;
+      updateTrack(
+        trackId,
+        (t) => ({
+          ...t,
+          clips: t.clips.map((c) => {
+            if (c.id === clipId) return { ...c, muted: false };
+            if (clip.takeGroupId && c.takeGroupId === clip.takeGroupId) return { ...c, muted: true };
+            return c;
+          }),
+        }),
+        { recordHistory: true },
+      );
+      setSelectedClipId(clipId);
+      setStatusMessage(`テイク「${clip.name}」を採用しました`);
+    },
+    [project.tracks, updateTrack],
+  );
+
+  const toggleClipMuted = useCallback(
+    (trackId: string, clipId: string) => {
+      updateTrack(
+        trackId,
+        (t) => ({
+          ...t,
+          clips: t.clips.map((c) => (c.id === clipId ? { ...c, muted: !c.muted } : c)),
+        }),
+        { recordHistory: true },
+      );
+    },
+    [updateTrack],
+  );
+
+  // ---- Mastering / reference matching ----
+  const applyMasteringProfile = useCallback(
+    async (profileId: string) => {
+      try {
+        setStatusMessage("マスタリング解析中...");
+        const { channels, sampleRate } = await audioEngine.renderMixOffline(project);
+        const plan = planProfileMastering(channels, sampleRate, project.master, profileId);
+        updateProject((prev) => ({ ...prev, master: plan.master }), true);
+        setStatusMessage(`AIマスタリング適用 — ${plan.summary}`);
+      } catch {
+        setStatusMessage("マスタリングに失敗しました");
+      }
+    },
+    [project, updateProject],
+  );
+
+  const applyReferenceMastering = useCallback(
+    async (file: File) => {
+      try {
+        setStatusMessage(`リファレンス「${file.name}」を解析中...`);
+        const buf = await file.arrayBuffer();
+        const ref = await audioEngine.decodeAudioFile(buf);
+        const { channels, sampleRate } = await audioEngine.renderMixOffline(project);
+        const plan = planReferenceMastering(channels, ref.channels, sampleRate, project.master);
+        updateProject((prev) => ({ ...prev, master: plan.master }), true);
+        setStatusMessage(`リファレンスマッチング適用 — ${plan.summary}`);
+      } catch {
+        setStatusMessage("リファレンスマッチングに失敗しました");
+      }
+    },
+    [project, updateProject],
+  );
+
+  const measureProjectLoudness = useCallback(async () => {
+    const { channels, sampleRate } = await audioEngine.renderMixOffline(project);
+    return measureLoudness(channels, sampleRate);
+  }, [project]);
+
   const updateSpaceBus = useCallback(
     (patch: Partial<SpaceBusSettings>, recordHistory = false) => {
       updateProject(
@@ -1344,6 +1823,41 @@ export function useStudioStore() {
     },
     [updateProject],
   );
+
+  // ---- Autosave (IndexedDB) ----
+  const [autosaveInfo, setAutosaveInfo] = useState<{ savedAt: number } | null>(null);
+  const autosaveTimerRef = useRef<number | null>(null);
+  const firstAutosaveRef = useRef(true);
+  useEffect(() => {
+    void loadAutosave().then((record) => {
+      if (record) setAutosaveInfo({ savedAt: record.savedAt });
+    });
+  }, []);
+  useEffect(() => {
+    if (firstAutosaveRef.current) {
+      firstAutosaveRef.current = false;
+      return;
+    }
+    if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
+    autosaveTimerRef.current = window.setTimeout(() => {
+      void saveAutosave(serializeProject())
+        .then(() => setAutosaveInfo({ savedAt: Date.now() }))
+        .catch(() => undefined);
+    }, 4000);
+  }, [project, serializeProject]);
+
+  const restoreAutosave = useCallback(async () => {
+    const record = await loadAutosave();
+    if (!record) {
+      setStatusMessage("自動保存データがありません");
+      return;
+    }
+    const text = JSON.stringify(record.project);
+    await importProjectJson(new File([text], "autosave.hanautai.json", { type: "application/json" }));
+    setStatusMessage(
+      `自動保存を復元しました（${new Date(record.savedAt).toLocaleString("ja-JP")}）`,
+    );
+  }, [importProjectJson]);
 
   return {
     project,
@@ -1399,6 +1913,29 @@ export function useStudioStore() {
     deleteTrack,
     importAudioFiles,
     exportWavMix,
+    exportStems,
+    exportMidi,
+    countInEnabled,
+    setCountInEnabled,
+    recordMode,
+    setRecordMode,
+    setNoteTiming,
+    alignClipToGuide,
+    updateCleanup,
+    setAutomationPoint,
+    clearAutomation,
+    generateHarmonyVoices,
+    generateHarmonyPreset,
+    splitClipAtTime,
+    setClipFades,
+    crossfadeClips,
+    selectTake,
+    toggleClipMuted,
+    applyMasteringProfile,
+    applyReferenceMastering,
+    measureProjectLoudness,
+    autosaveInfo,
+    restoreAutosave,
     exportProjectJson,
     importProjectJson,
     resetDemoProject,

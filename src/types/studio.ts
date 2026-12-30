@@ -39,6 +39,12 @@ export interface PitchBlob {
   formantOverride: number | null;
   /** Per-note retune speed (ms) from a range-applied preset; null/absent = global. */
   retuneOverride?: number | null;
+  /** Note timing edit: shift of this note in seconds (-0.5..0.5). */
+  timingShiftSec?: number;
+  /** Note timing edit: duration multiplier (0.5..2). */
+  timingStretch?: number;
+  /** Sibilant/consonant gain for unvoiced material near this note (dB). */
+  sibilantGainDb?: number;
   gainDb: number;
   meanEnergy: number;
 }
@@ -71,7 +77,30 @@ export interface PitchSettings {
   vibratoCut: number; // -0.5..1 (1 = flat, 0 = natural, -0.5 = exaggerated)
   formantShift: number; // -12..12 semitones
   preserveConsonants: boolean;
+  /** Flex-Tune: notes already close to target are corrected less (0..1). */
+  flexTune?: number;
 }
+
+export interface CleanupSettings {
+  enabled: boolean;
+  /** Expander/gate threshold dBFS (-80 = off). */
+  gateThresholdDb: number;
+  /** Breath reduction amount 0..1. */
+  breathReduction: number;
+  /** Stationary noise reduction amount 0..1 (spectral gating). */
+  noiseReduction: number;
+  /** Silence handling: attenuate long silent gaps to -inf. */
+  silenceGate: boolean;
+}
+
+export interface AutomationPoint {
+  time: number; // seconds on timeline
+  value: number;
+}
+
+export type AutomationParam = "volumeDb" | "pan" | "sendReverb" | "sendDelay";
+
+export type TrackAutomation = Partial<Record<AutomationParam, AutomationPoint[]>>;
 
 export interface EqSettings {
   enabled: boolean;
@@ -141,6 +170,10 @@ export interface AudioClip {
   sampleRate: number;
   waveformPeaks: number[]; // downsampled min/max pairs for fast timeline render
   analysis: PitchAnalysis | null;
+  /** Comping: muted clips are alternate takes and do not sound. */
+  muted?: boolean;
+  /** Comping group id shared by takes of the same passage. */
+  takeGroupId?: string;
   blobs: PitchBlob[];
   drawnPitch: PitchDrawPoint[];
   processedChannels: Float32Array[] | null;
@@ -162,6 +195,8 @@ export interface Track {
   sendDelay: number; // 0..1
   pitch: PitchSettings;
   fx: TrackFxSettings;
+  cleanup?: CleanupSettings;
+  automation?: TrackAutomation;
   clips: AudioClip[];
 }
 
@@ -195,6 +230,8 @@ export interface MasterSettings {
   glueRatio: number; // 1.5..6
   limiterEnabled: boolean;
   limiterCeilingDb: number; // -3..0
+  /** Export loudness target; null/absent = no normalization. */
+  targetLufs?: number | null;
 }
 
 export type TopViewTab = "pitch" | "effects" | "timeline";

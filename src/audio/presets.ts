@@ -24,6 +24,7 @@ export function defaultPitchSettings(role: TrackRole = "vocal"): PitchSettings {
     vibratoCut: role === "harmony" ? 0.35 : 0.12,
     formantShift: 0,
     preserveConsonants: true,
+    flexTune: 0.5,
   };
 }
 

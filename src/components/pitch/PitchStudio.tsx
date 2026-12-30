@@ -24,6 +24,7 @@ import {
 } from "../../dsp/musicTheory";
 import type {
   AudioClip,
+  CleanupSettings,
   PitchBlob,
   PitchDrawPoint,
   PitchSettings,
@@ -67,6 +68,9 @@ interface PitchStudioProps {
   onSetProjectBpm: (bpm: number) => void;
   onSeek?: (timeSec: number) => void;
   onGenerateHarmony: (semitones: number) => void;
+  onGenerateHarmonyPreset?: (presetId: string, chordName?: string) => void;
+  onAlignToGuide?: (guideTrackId: string) => void;
+  onUpdateCleanup?: (patch: Partial<CleanupSettings>) => void;
   onStartRecord: () => void;
   simple?: boolean;
 }
@@ -92,6 +96,9 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
   onSetProjectBpm,
   onSeek,
   onGenerateHarmony,
+  onGenerateHarmonyPreset,
+  onAlignToGuide,
+  onUpdateCleanup,
   onStartRecord,
   simple = false,
 }) => {
@@ -105,6 +112,8 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
     setDetectedBpm(null);
   }, [clip?.id]);
   const [selectedBlobIds, setSelectedBlobIds] = useState<string[]>([]);
+  const [chordName, setChordName] = useState("");
+  const [guideTrackId, setGuideTrackId] = useState("");
 
   const pitch = track.pitch;
   const scaleMask = getScaleMask(pitch.keyRoot, pitch.scale, pitch.customNotes);
@@ -617,6 +626,66 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
             >
               + ハモリ (-5度)
             </button>
+            <span className="preset-strip-sep" aria-hidden="true" />
+            <button type="button" className="preset-chip harmony" onClick={() => onGenerateHarmonyPreset?.("sandwich", chordName || undefined)} title="上下3度を一括生成">
+              上下ハモ一括
+            </button>
+            <button type="button" className="preset-chip harmony" onClick={() => onGenerateHarmonyPreset?.("full", chordName || undefined)} title="上下3度+5度の4声を一括生成">
+              4声ハモリ
+            </button>
+            <button type="button" className="preset-chip harmony" onClick={() => onGenerateHarmonyPreset?.("chorus4")} title="微デチューン/遅延のコーラス4声を生成">
+              コーラス増殖 x4
+            </button>
+            <input
+              className="chord-input"
+              value={chordName}
+              onChange={(e) => setChordName(e.target.value)}
+              placeholder="コード例 Am"
+              title="コード指定ハモリ（空欄はスケール基準）"
+            />
+          </div>
+          <div className="cleanup-strip">
+            <span className="cleanup-label">クリーンアップ</span>
+            <button
+              type="button"
+              className={`preset-chip ${track.cleanup?.enabled ? "active" : ""}`}
+              onClick={() => onUpdateCleanup?.({ enabled: !track.cleanup?.enabled })}
+            >
+              {track.cleanup?.enabled ? "ON" : "OFF"}
+            </button>
+            <label className="inline-slider">
+              <span>ブレス</span>
+              <input type="range" min={0} max={1} step={0.05} value={track.cleanup?.breathReduction ?? 0}
+                onChange={(e) => onUpdateCleanup?.({ enabled: true, breathReduction: Number(e.target.value) })} />
+            </label>
+            <label className="inline-slider">
+              <span>ノイズ</span>
+              <input type="range" min={0} max={1} step={0.05} value={track.cleanup?.noiseReduction ?? 0}
+                onChange={(e) => onUpdateCleanup?.({ enabled: true, noiseReduction: Number(e.target.value) })} />
+            </label>
+            <label className="inline-slider">
+              <span>ゲート</span>
+              <input type="range" min={-80} max={-30} step={1} value={track.cleanup?.gateThresholdDb ?? -55}
+                onChange={(e) => onUpdateCleanup?.({ enabled: true, gateThresholdDb: Number(e.target.value) })} />
+              <span>{track.cleanup?.gateThresholdDb ?? -55}dB</span>
+            </label>
+            <span className="preset-strip-sep" aria-hidden="true" />
+            <select className="guide-select" value={guideTrackId} onChange={(e) => setGuideTrackId(e.target.value)} title="タイミング整列のガイドトラック">
+              <option value="">ガイド選択</option>
+              {allTracks.filter((t) => t.id !== track.id && t.clips.some((c) => c.blobs.length > 0)).map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+            <button type="button" className="preset-chip" disabled={!guideTrackId}
+              onClick={() => guideTrackId && onAlignToGuide?.(guideTrackId)}
+              title="ノート開始位置をガイドトラックに整列">
+              ガイド整列
+            </button>
+            <label className="inline-slider" title="近い音は弱く補正して自然さを残す">
+              <span>Flex-Tune</span>
+              <input type="range" min={0} max={1} step={0.05} value={pitch.flexTune ?? 0}
+                onChange={(e) => onUpdatePitch({ flexTune: Number(e.target.value) })} />
+            </label>
           </div>
         </div>
         </>
@@ -696,6 +765,39 @@ export const PitchStudio: React.FC<PitchStudioProps> = ({
                   }}
                 />
                 <span>{primaryBlob.gainDb > 0 ? "+" : ""}{primaryBlob.gainDb.toFixed(1)} dB</span>
+              </label>
+              <label className="inline-slider">
+                <span>タイミング</span>
+                <input type="range" min={-200} max={200} step={5}
+                  value={Math.round((primaryBlob.timingShiftSec ?? 0) * 1000)}
+                  onChange={(e) => {
+                    const ms = Number(e.target.value);
+                    onUpdateBlobs(clip.id, (blobs) => blobs.map((b) =>
+                      selectedBlobIds.includes(b.id) ? { ...b, timingShiftSec: ms / 1000 } : b), false);
+                  }} />
+                <span>{Math.round((primaryBlob.timingShiftSec ?? 0) * 1000)}ms</span>
+              </label>
+              <label className="inline-slider">
+                <span>伸縮</span>
+                <input type="range" min={0.6} max={1.6} step={0.02}
+                  value={primaryBlob.timingStretch ?? 1}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    onUpdateBlobs(clip.id, (blobs) => blobs.map((b) =>
+                      selectedBlobIds.includes(b.id) ? { ...b, timingStretch: v } : b), false);
+                  }} />
+                <span>x{(primaryBlob.timingStretch ?? 1).toFixed(2)}</span>
+              </label>
+              <label className="inline-slider">
+                <span>歯擦音</span>
+                <input type="range" min={-24} max={6} step={0.5}
+                  value={primaryBlob.sibilantGainDb ?? 0}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    onUpdateBlobs(clip.id, (blobs) => blobs.map((b) =>
+                      selectedBlobIds.includes(b.id) ? { ...b, sibilantGainDb: v } : b), false);
+                  }} />
+                <span>{(primaryBlob.sibilantGainDb ?? 0).toFixed(1)}dB</span>
               </label>
               <button
                 type="button"

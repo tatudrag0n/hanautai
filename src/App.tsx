@@ -167,6 +167,24 @@ export const App: React.FC = () => {
     deleteTrack,
     importAudioFiles,
     exportWavMix,
+    exportStems,
+    exportMidi,
+    countInEnabled,
+    setCountInEnabled,
+    recordMode,
+    setRecordMode,
+    applyMasteringProfile,
+    generateHarmonyPreset,
+    alignClipToGuide,
+    updateCleanup,
+    crossfadeClips,
+    selectTake,
+    toggleClipMuted,
+    setAutomationPoint,
+    clearAutomation,
+    applyReferenceMastering,
+    autosaveInfo,
+    restoreAutosave,
     exportProjectJson,
     importProjectJson,
     resetDemoProject,
@@ -496,6 +514,17 @@ export const App: React.FC = () => {
         onOpenCredits={() => setShowCredits(true)}
         agentConnected={agentConnection.status === "connected"}
         onOpenAgent={() => setShowAgent(true)}
+        countInEnabled={countInEnabled}
+        onToggleCountIn={() => setCountInEnabled((v) => !v)}
+        recordMode={recordMode}
+        onChangeRecordMode={setRecordMode}
+        onExportMp3={() => void exportWavMix({ label: "mix", format: "mp3" })}
+        onExportStems={() => void exportStems("wav")}
+        onExportMidi={() => exportMidi(selectedTrack?.id)}
+        onMastering={(profile) => void applyMasteringProfile(profile)}
+        onReferenceMastering={(f) => void applyReferenceMastering(f)}
+        autosaveAt={autosaveInfo?.savedAt ?? null}
+        onRestoreAutosave={() => void restoreAutosave()}
       />
 
       {/* Workspace Mode & Active Track Bar */}
@@ -715,6 +744,13 @@ export const App: React.FC = () => {
                 onGenerateHarmony={(semi) =>
                   duplicateHarmonyTrack(selectedTrack.id, semi)
                 }
+                onGenerateHarmonyPreset={(presetId, chordName) =>
+                  generateHarmonyPreset(selectedTrack.id, presetId, chordName)
+                }
+                onAlignToGuide={(guideTrackId) =>
+                  alignClipToGuide(selectedTrack.id, selectedClip?.id ?? "", guideTrackId, 1, true)
+                }
+                onUpdateCleanup={(patch) => updateCleanup(selectedTrack.id, patch, false)}
                 onStartRecord={() => void toggleRecord()}
                 simple={simple}
               />
@@ -779,6 +815,11 @@ export const App: React.FC = () => {
                 onImportFiles={(files, tid, t0) =>
                   void importAudioFiles(files, tid, t0)
                 }
+                onCrossfadeClip={(tid, cid) => crossfadeClips(tid, cid, 0.05)}
+                onSelectTake={selectTake}
+                onToggleClipMuted={toggleClipMuted}
+                onSetAutomationPoint={setAutomationPoint}
+                onClearAutomation={clearAutomation}
                 onOpenPitchForClip={(tid, cid) => {
                   setSelectedTrackId(tid);
                   setSelectedClipId(cid);

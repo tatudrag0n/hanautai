@@ -139,7 +139,7 @@ async function main() {
   await client.connect(transport);
   const tools = await client.listTools();
   const names = tools.tools.map((t) => t.name);
-  check("tools/list returns 27 tools", names.length === 27, `got ${names.length}: ${names.join(",")}`);
+  check("tools/list returns 37 tools", names.length === 37, `got ${names.length}: ${names.join(",")}`);
   check(
     "tools/list includes reference-note tools",
     names.includes("apply_reference_notes") &&

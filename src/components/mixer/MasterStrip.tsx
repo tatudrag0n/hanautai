@@ -109,6 +109,21 @@ export const MasterStrip: React.FC<MasterStripProps> = ({
         />
       </div>
 
+      <label className="master-lufs-target" title="書き出し時にこのラウドネスへ正規化（TP -1dB上限）">
+        <span>LUFS目標</span>
+        <select
+          value={master.targetLufs ?? ""}
+          onChange={(e) =>
+            onUpdateMaster({ targetLufs: e.target.value === "" ? null : Number(e.target.value) })
+          }
+        >
+          <option value="">なし</option>
+          <option value={-8.5}>-8.5 投稿</option>
+          <option value={-14}>-14 配信</option>
+          <option value={-16}>-16</option>
+        </select>
+      </label>
+
       <div className="master-badges">
         <span className={`mbadge ${master.glueEnabled ? "on" : ""}`}>GLUE</span>
         <span className={`mbadge ${master.limiterEnabled ? "on" : ""}`}>

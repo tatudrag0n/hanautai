@@ -65,6 +65,17 @@ interface TopBarProps {
   onOpenCredits: () => void;
   agentConnected: boolean;
   onOpenAgent: () => void;
+  countInEnabled?: boolean;
+  onToggleCountIn?: () => void;
+  recordMode?: "normal" | "punch" | "loop";
+  onChangeRecordMode?: (mode: "normal" | "punch" | "loop") => void;
+  onExportMp3?: () => void;
+  onExportStems?: () => void;
+  onExportMidi?: () => void;
+  onMastering?: (profile: string) => void;
+  onReferenceMastering?: (file: File) => void;
+  autosaveAt?: number | null;
+  onRestoreAutosave?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -104,12 +115,24 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenCredits,
   agentConnected,
   onOpenAgent,
+  countInEnabled,
+  onToggleCountIn,
+  recordMode,
+  onChangeRecordMode,
+  onExportMp3,
+  onExportStems,
+  onExportMidi,
+  onMastering,
+  onReferenceMastering,
+  autosaveAt,
+  onRestoreAutosave,
 }) => {
   const timeRef = useRef<HTMLSpanElement>(null);
   const barRef = useRef<HTMLSpanElement>(null);
   const tunerRef = useRef<HTMLSpanElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
   const projectInputRef = useRef<HTMLInputElement>(null);
+  const referenceInputRef = useRef<HTMLInputElement>(null);
 
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(projectName);
@@ -288,6 +311,24 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           <button
             type="button"
+            className={`t-btn ${countInEnabled ? "accent-on" : ""}`}
+            onClick={onToggleCountIn}
+            title="録音前カウントイン ON/OFF"
+          >
+            <span>カウント</span>
+          </button>
+          <select
+            className="record-mode-select"
+            value={recordMode ?? "normal"}
+            onChange={(e) => onChangeRecordMode?.(e.target.value as "normal" | "punch" | "loop")}
+            title="録音モード（パンチ/ループはループ範囲を使用）"
+          >
+            <option value="normal">通常録音</option>
+            <option value="punch">パンチイン</option>
+            <option value="loop">ループ録音</option>
+          </select>
+          <button
+            type="button"
             className={`t-btn ${micMonitor ? "accent-on" : ""}`}
             onClick={onToggleMicMonitor}
             title="録音中マイクモニター (ヘッドホン推奨)"
@@ -393,6 +434,26 @@ export const TopBar: React.FC<TopBarProps> = ({
               >
                 <Mic size={13} /> 「{selectedTrackName}」単体ステム (.wav)
               </button>
+              <button type="button" onClick={() => { setOpenMenu(null); onExportMp3?.(); }}>
+                <Download size={13} /> ミックス全体 (.mp3)
+              </button>
+              <button type="button" onClick={() => { setOpenMenu(null); onExportStems?.(); }}>
+                <Download size={13} /> 全トラック ステム書き出し
+              </button>
+              <button type="button" onClick={() => { setOpenMenu(null); onExportMidi?.(); }}>
+                <Download size={13} /> 「{selectedTrackName}」MIDI書き出し (.mid)
+              </button>
+              <div className="menu-divider" />
+              <div className="menu-label">AIマスタリング</div>
+              <button type="button" onClick={() => { setOpenMenu(null); onMastering?.("loud"); }}>
+                <Sparkles size={13} /> 歌ってみた投稿 (-8.5 LUFS)
+              </button>
+              <button type="button" onClick={() => { setOpenMenu(null); onMastering?.("streaming"); }}>
+                <Sparkles size={13} /> 配信 (-14 LUFS)
+              </button>
+              <button type="button" onClick={() => { setOpenMenu(null); referenceInputRef.current?.click(); }}>
+                <Sparkles size={13} /> リファレンス音源に寄せる
+              </button>
               <div className="menu-divider" />
               <div className="menu-label">プロジェクト</div>
               <button
@@ -413,6 +474,11 @@ export const TopBar: React.FC<TopBarProps> = ({
               >
                 <FolderOpen size={13} /> ファイルから開く
               </button>
+              {autosaveAt ? (
+                <button type="button" onClick={() => { setOpenMenu(null); onRestoreAutosave?.(); }}>
+                  <RotateCcw size={13} /> 自動保存を復元 ({new Date(autosaveAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })})
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => {
@@ -475,6 +541,17 @@ export const TopBar: React.FC<TopBarProps> = ({
           hidden
           onChange={(e) => {
             if (e.target.files) onImportAudio(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={referenceInputRef}
+          type="file"
+          accept="audio/*"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onReferenceMastering?.(f);
             e.target.value = "";
           }}
         />

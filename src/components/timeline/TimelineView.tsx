@@ -3,7 +3,7 @@ import { Copy, Scissors, Trash2, Upload } from "lucide-react";
 import { audioEngine } from "../../audio/audioEngine";
 import { computeMinMaxPeaks } from "../../dsp/pitchAnalysis";
 import { nextId } from "../../store/useStudioStore";
-import type { AudioClip, LoopRegion, Track } from "../../types/studio";
+import type { AudioClip, AutomationParam, LoopRegion, Track } from "../../types/studio";
 
 interface TimelineViewProps {
   tracks: Track[];
@@ -19,6 +19,11 @@ interface TimelineViewProps {
   onUpdateTrack: (trackId: string, updater: (t: Track) => Track, rec?: boolean) => void;
   onImportFiles: (files: FileList | File[], trackId?: string, startTime?: number) => void;
   onOpenPitchForClip: (trackId: string, clipId: string) => void;
+  onCrossfadeClip?: (trackId: string, clipId: string) => void;
+  onSelectTake?: (trackId: string, clipId: string) => void;
+  onToggleClipMuted?: (trackId: string, clipId: string) => void;
+  onSetAutomationPoint?: (trackId: string, param: AutomationParam, time: number, value: number) => void;
+  onClearAutomation?: (trackId: string, param: AutomationParam) => void;
 }
 
 const HEADER_W = 175;
@@ -38,7 +43,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   onUpdateTrack,
   onImportFiles,
   onOpenPitchForClip,
+  onCrossfadeClip,
+  onSelectTake,
+  onToggleClipMuted,
+  onSetAutomationPoint,
+  onClearAutomation,
 }) => {
+  const [automationParam, setAutomationParam] = useState<AutomationParam>("volumeDb");
   const [pxPerSec, setPxPerSec] = useState(86);
   const [trackH, setTrackH] = useState(TRACK_H);
   const [snapToBeat, setSnapToBeat] = useState(true);
@@ -354,6 +365,21 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
               >
                 <Copy size={12} /> 複製
               </button>
+              <button type="button" className="mini-btn"
+                onClick={() => selectedTrack && onCrossfadeClip?.(selectedTrack.id, selectedClip.id)}
+                title="次のクリップへクロスフェード">
+                クロスフェード
+              </button>
+              <button type="button" className="mini-btn"
+                onClick={() => selectedTrack && onSelectTake?.(selectedTrack.id, selectedClip.id)}
+                title="このテイクを採用（同グループの他テイクをミュート）">
+                テイク採用{selectedClip.muted ? "（現在ミュート）" : ""}
+              </button>
+              <button type="button" className="mini-btn"
+                onClick={() => selectedTrack && onToggleClipMuted?.(selectedTrack.id, selectedClip.id)}
+                title="クリップのミュート切替">
+                {selectedClip.muted ? "ミュート解除" : "ミュート"}
+              </button>
               <button
                 type="button"
                 className="mini-btn danger"
@@ -364,6 +390,36 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
               </button>
             </>
           )}
+        </div>
+
+        <div className="tool-group automation-tools">
+          <span className="cleanup-label">オートメーション</span>
+          <select value={automationParam} onChange={(e) => setAutomationParam(e.target.value as AutomationParam)}>
+            <option value="volumeDb">音量</option>
+            <option value="pan">パン</option>
+            <option value="sendReverb">リバーブSend</option>
+            <option value="sendDelay">ディレイSend</option>
+          </select>
+          <button type="button" className="mini-btn" disabled={!selectedTrack}
+            onClick={() => {
+              if (!selectedTrack) return;
+              const t = audioEngine.getPlayheadTime();
+              const value = automationParam === "volumeDb" ? selectedTrack.volumeDb
+                : automationParam === "pan" ? selectedTrack.pan
+                : automationParam === "sendReverb" ? selectedTrack.sendReverb
+                : selectedTrack.sendDelay;
+              onSetAutomationPoint?.(selectedTrack.id, automationParam, t, value);
+            }}
+            title="再生位置に現在の値でオートメーション点を追加">
+            点を追加
+          </button>
+          <span className="hint-text">
+            {selectedTrack?.automation?.[automationParam]?.length ?? 0}点
+          </span>
+          <button type="button" className="mini-btn" disabled={!selectedTrack}
+            onClick={() => selectedTrack && onClearAutomation?.(selectedTrack.id, automationParam)}>
+            消去
+          </button>
         </div>
 
         <div className="tool-group">

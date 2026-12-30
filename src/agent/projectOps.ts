@@ -21,6 +21,11 @@ import {
 import { synthesizePsola } from "../dsp/psola";
 import { detectTempo } from "../dsp/tempo";
 import { timeStretchChannels } from "../dsp/timeStretch";
+import { alignBlobsToGuide } from "../dsp/timing";
+import { defaultCleanup } from "../dsp/cleanup";
+import { AUTOMATION_RANGES, sortPoints, upsertAutomationPoint } from "../dsp/automation";
+import { chorusVoices, harmonyTargetMidi, parseChord, HARMONY_PRESETS } from "../dsp/harmony";
+import { blobsToMidiNotes } from "../dsp/midiExport";
 import type {
   AudioClip,
   PitchBlob,
@@ -358,6 +363,9 @@ function editNotes(
           vibratoScaleOverride: null,
           formantOverride: null,
           retuneOverride: null,
+          timingShiftSec: 0,
+          timingStretch: 1,
+          sibilantGainDb: 0,
           gainDb: 0,
         };
       }
@@ -398,6 +406,15 @@ function editNotes(
       if (args.gainDb !== undefined) next.gainDb = clamp(args.gainDb, -24, 12);
       if (args.gainDbDelta !== undefined) {
         next.gainDb = clamp(next.gainDb + args.gainDbDelta, -24, 12);
+      }
+      if (args.timingShiftSec !== undefined) {
+        next.timingShiftSec = clamp(args.timingShiftSec, -0.5, 0.5);
+      }
+      if (args.timingStretch !== undefined) {
+        next.timingStretch = clamp(args.timingStretch, 0.5, 2);
+      }
+      if (args.sibilantGainDb !== undefined) {
+        next.sibilantGainDb = clamp(args.sibilantGainDb, -40, 12);
       }
       return next;
     });
@@ -1083,6 +1100,242 @@ function applyProjectOpInner(
       };
     }
 
+    case "align_to_guide": {
+      const args = rawArgs as ToolArgs<"align_to_guide">;
+      const track = findTrack(project, args.trackId);
+      const guide = findTrack(project, args.guideTrackId);
+      const clip = resolveClip(track, args.clipId, ctx);
+      const guideClip = guide.clips.find((c) => !c.muted) ?? guide.clips[0];
+      if (!guideClip || guideClip.blobs.length === 0) {
+        throw new AgentToolError(`Guide track "${guide.id}" has no pitch notes.`);
+      }
+      const guideBlobs = guideClip.blobs.map((b) => ({
+        ...b,
+        startTime: b.startTime + guideClip.startTime - clip.startTime,
+        endTime: b.endTime + guideClip.startTime - clip.startTime,
+      }));
+      const aligned = alignBlobsToGuide(clip.blobs, guideBlobs, {
+        strength: args.strength ?? 1,
+        alignEnds: args.alignEnds ?? false,
+      });
+      const nextTrack: Track = {
+        ...track,
+        clips: track.clips.map((c) => (c.id === clip.id ? { ...c, blobs: aligned.blobs } : c)),
+      };
+      return {
+        project: replaceTrack(project, nextTrack),
+        result: {
+          trackId: track.id,
+          clipId: clip.id,
+          guideTrackId: guide.id,
+          matched: aligned.matched,
+          meanShiftMs: round(aligned.meanShiftMs, 1),
+          maxShiftMs: round(aligned.maxShiftMs, 1),
+        },
+        reprocessTrackIds: [track.id],
+        selection: { trackId: track.id, clipId: clip.id, tab: "pitch" },
+        changed: true,
+      };
+    }
+
+    case "set_cleanup": {
+      const args = rawArgs as ToolArgs<"set_cleanup">;
+      const track = findTrack(project, args.trackId);
+      const cleanup = { ...defaultCleanup(), ...track.cleanup, ...args.patch };
+      cleanup.gateThresholdDb = clamp(cleanup.gateThresholdDb, -80, -20);
+      cleanup.breathReduction = clamp(cleanup.breathReduction, 0, 1);
+      cleanup.noiseReduction = clamp(cleanup.noiseReduction, 0, 1);
+      return {
+        project: replaceTrack(project, { ...track, cleanup }),
+        result: { trackId: track.id, cleanup },
+        reprocessTrackIds: [track.id],
+        changed: true,
+      };
+    }
+
+    case "set_automation": {
+      const args = rawArgs as ToolArgs<"set_automation">;
+      const track = findTrack(project, args.trackId);
+      let lane = track.automation?.[args.param] ?? [];
+      if (args.clear) lane = [];
+      if (args.points) {
+        lane = args.points.map((p) => ({
+          time: Math.max(0, p.time),
+          value: clamp(p.value, AUTOMATION_RANGES[args.param].min, AUTOMATION_RANGES[args.param].max),
+        }));
+      }
+      if (args.addPoint) lane = upsertAutomationPoint(lane, args.addPoint, args.param);
+      const next: Track = {
+        ...track,
+        automation: { ...track.automation, [args.param]: sortPoints(lane) },
+      };
+      return {
+        project: replaceTrack(project, next),
+        result: { trackId: track.id, param: args.param, points: next.automation?.[args.param] },
+        reprocessTrackIds: [],
+        changed: true,
+      };
+    }
+
+    case "create_harmony_voices": {
+      const args = rawArgs as ToolArgs<"create_harmony_voices">;
+      const source = findTrack(project, args.sourceTrackId);
+      if (source.clips.length === 0) {
+        throw new AgentToolError(`Source track "${source.id}" has no clips to harmonize.`);
+      }
+      const chord = args.chord ? parseChord(args.chord) : null;
+      if (args.chord && !chord) {
+        throw new AgentToolError(`Cannot parse chord "${args.chord}". Examples: C, Am, F#m7, G7.`);
+      }
+      const voices = args.preset.startsWith("chorus")
+        ? chorusVoices(Number(args.preset.replace("chorus", "")) || 4)
+        : HARMONY_PRESETS[args.preset];
+      if (!voices) throw new AgentToolError(`Unknown harmony preset "${args.preset}".`);
+      const created: Track[] = [];
+      let draft = project;
+      for (const voice of voices) {
+        const pitch = {
+          ...source.pitch,
+          enabled: true,
+          bypass: false,
+          correction: 0.94,
+          retuneSpeedMs: 25,
+          vibratoCut: 0.35,
+          formantShift: (source.pitch.formantShift ?? 0) + voice.formantShift,
+        };
+        const clips = source.clips
+          .filter((c) => !c.muted)
+          .map((c) => {
+            const copy = processedClipCopy(
+              c,
+              c.blobs.map((b) => ({
+                ...b,
+                id: agentNextId("blob"),
+                targetMidi:
+                  harmonyTargetMidi(b.targetMidi, voice.semitones, pitch, chord) +
+                  voice.detuneCents / 100,
+              })),
+              pitch,
+              voice.label,
+            );
+            return { ...copy, startTime: c.startTime + voice.delayMs / 1000, muted: false };
+          });
+        const harmony = harmonyTrackFrom(
+          draft,
+          source,
+          clips,
+          `${source.name} ${voice.label}${args.chord ? ` (${args.chord})` : ""}`,
+        );
+        harmony.volumeDb = voice.volumeDb;
+        harmony.pan = voice.pan;
+        harmony.pitch = pitch;
+        harmony.automation = undefined;
+        created.push(harmony);
+        draft = { ...draft, tracks: [...draft.tracks, harmony] };
+      }
+      return {
+        project: draft,
+        result: {
+          newTrackIds: created.map((t) => t.id),
+          names: created.map((t) => t.name),
+          preset: args.preset,
+          chord: args.chord ?? null,
+        },
+        reprocessTrackIds: [],
+        selection: { trackId: created[0]?.id, clipId: created[0]?.clips[0]?.id ?? null, tab: "pitch" },
+        changed: true,
+      };
+    }
+
+    case "split_clip": {
+      const args = rawArgs as ToolArgs<"split_clip">;
+      const track = findTrack(project, args.trackId);
+      const clip = track.clips.find((c) => c.id === args.clipId);
+      if (!clip) throw new AgentToolError(`Unknown clipId "${args.clipId}" on track "${track.id}".`);
+      const rel = args.timeSec - clip.startTime;
+      if (rel <= 0.05 || rel >= clip.duration - 0.05) {
+        throw new AgentToolError(
+          `Split time ${args.timeSec}s is outside clip "${clip.id}" (${round(clip.startTime)}..${round(clip.startTime + clip.duration)}s) or too close to an edge.`,
+        );
+      }
+      const fade = Math.min(0.01, rel / 2, (clip.duration - rel) / 2);
+      const left: AudioClip = { ...clip, duration: rel, fadeOut: fade };
+      const right: AudioClip = {
+        ...clip,
+        id: agentNextId("clip"),
+        name: `${clip.name} (2)`,
+        startTime: clip.startTime + rel,
+        offset: clip.offset + rel,
+        duration: clip.duration - rel,
+        fadeIn: fade,
+      };
+      return {
+        project: replaceTrack(project, {
+          ...track,
+          clips: track.clips.flatMap((c) => (c.id === clip.id ? [left, right] : [c])),
+        }),
+        result: { trackId: track.id, leftClipId: left.id, rightClipId: right.id, splitTimeSec: args.timeSec },
+        reprocessTrackIds: [],
+        selection: { trackId: track.id, clipId: right.id, tab: "timeline" },
+        changed: true,
+      };
+    }
+
+    case "set_clip_fades": {
+      const args = rawArgs as ToolArgs<"set_clip_fades">;
+      const track = findTrack(project, args.trackId);
+      const clip = track.clips.find((c) => c.id === args.clipId);
+      if (!clip) throw new AgentToolError(`Unknown clipId "${args.clipId}" on track "${track.id}".`);
+      const sorted = [...track.clips].sort((a, b) => a.startTime - b.startTime);
+      const nextClip = sorted[sorted.findIndex((c) => c.id === clip.id) + 1];
+      if (args.crossfadeNextSec !== undefined && !nextClip) {
+        throw new AgentToolError("crossfadeNextSec needs a following clip on the track.");
+      }
+      const clips = track.clips.map((c) => {
+        if (c.id === clip.id) {
+          return {
+            ...c,
+            fadeIn: args.fadeInSec !== undefined ? clamp(args.fadeInSec, 0, c.duration / 2) : c.fadeIn,
+            fadeOut:
+              args.crossfadeNextSec !== undefined
+                ? clamp(args.crossfadeNextSec, 0, 2)
+                : args.fadeOutSec !== undefined
+                  ? clamp(args.fadeOutSec, 0, c.duration / 2)
+                  : c.fadeOut,
+          };
+        }
+        if (nextClip && c.id === nextClip.id && args.crossfadeNextSec !== undefined) {
+          return { ...c, fadeIn: clamp(args.crossfadeNextSec, 0, 2) };
+        }
+        return c;
+      });
+      return {
+        project: replaceTrack(project, { ...track, clips }),
+        result: { trackId: track.id, clipId: clip.id },
+        reprocessTrackIds: [],
+        changed: true,
+      };
+    }
+
+    case "select_take": {
+      const args = rawArgs as ToolArgs<"select_take">;
+      const track = findTrack(project, args.trackId);
+      const clip = track.clips.find((c) => c.id === args.clipId);
+      if (!clip) throw new AgentToolError(`Unknown clipId "${args.clipId}" on track "${track.id}".`);
+      const clips = track.clips.map((c) => {
+        if (c.id === clip.id) return { ...c, muted: false };
+        if (clip.takeGroupId && c.takeGroupId === clip.takeGroupId) return { ...c, muted: true };
+        return c;
+      });
+      return {
+        project: replaceTrack(project, { ...track, clips }),
+        result: { trackId: track.id, activeClipId: clip.id, takeGroupId: clip.takeGroupId ?? null },
+        reprocessTrackIds: [],
+        selection: { trackId: track.id, clipId: clip.id, tab: "timeline" },
+        changed: true,
+      };
+    }
+
     case "delete_track": {
       const args = rawArgs as ToolArgs<"delete_track">;
       const track = findTrack(project, args.trackId);
@@ -1156,5 +1409,26 @@ export function analyzeTempoOp(
     confidence: round(est.confidence),
     projectBpm: project.bpm,
     ratioToProject: round(est.bpm / project.bpm, 4),
+  };
+}
+
+export function exportMidiNotesOp(
+  project: StudioProject,
+  args: ToolArgs<"export_midi_notes">,
+): Record<string, unknown> {
+  const track = findTrack(project, args.trackId);
+  const notes = track.clips
+    .filter((c) => !c.muted)
+    .flatMap((c) => blobsToMidiNotes(c.blobs, c.startTime));
+  return {
+    trackId: track.id,
+    bpm: project.bpm,
+    noteCount: notes.length,
+    notes: notes.map((n) => ({
+      startSec: round(n.startSec),
+      endSec: round(n.endSec),
+      midi: n.midi,
+      velocity: n.velocity,
+    })),
   };
 }

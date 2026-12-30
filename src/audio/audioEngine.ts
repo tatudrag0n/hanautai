@@ -3,6 +3,8 @@ import { buildSafetyClipCurve } from "../dsp/safetyClip";
 import { midiToFreq } from "../dsp/musicTheory";
 import { yinDetectWindow } from "../dsp/pitchAnalysis";
 import { generateReverbIr } from "../dsp/reverbIR";
+import { automationValueAt, sortPoints } from "../dsp/automation";
+import type { AutomationParam } from "../types/studio";
 import type {
   AudioClip,
   DelaySync,
@@ -932,6 +934,51 @@ class StudioAudioEngine {
     return buf;
   }
 
+  /**
+   * Schedule automation lanes (volume/pan/sends) as param ramps aligned to
+   * the timeline. Used by live playback and offline render alike.
+   */
+  private scheduleAutomation(
+    _ctx: BaseAudioContext,
+    nodes: TrackAudioNodes,
+    track: Track,
+    playheadSec: number,
+    ctxStartTime: number,
+    windowEndSec: number,
+  ): void {
+    if (!track.automation) return;
+    const lanes: Array<[AutomationParam, AudioParam, number, (v: number) => number]> = [
+      ["volumeDb", nodes.faderGain.gain, track.volumeDb, (v) => dbToGain(v)],
+      ["pan", nodes.panner.pan, track.pan, (v) => Math.max(-1, Math.min(1, v))],
+      ["sendReverb", nodes.sendReverb.gain, track.sendReverb, (v) => Math.max(0, Math.min(1, v))],
+      ["sendDelay", nodes.sendDelay.gain, track.sendDelay, (v) => Math.max(0, Math.min(1, v))],
+    ];
+    for (const [param, audioParam, fallback, convert] of lanes) {
+      const points = track.automation[param];
+      if (!points || points.length === 0) continue;
+      const sorted = sortPoints(points);
+      audioParam.cancelScheduledValues(ctxStartTime);
+      audioParam.setValueAtTime(
+        convert(automationValueAt(sorted, playheadSec, fallback)),
+        ctxStartTime,
+      );
+      for (const pt of sorted) {
+        if (pt.time <= playheadSec || pt.time >= windowEndSec) continue;
+        audioParam.linearRampToValueAtTime(
+          convert(pt.value),
+          ctxStartTime + (pt.time - playheadSec),
+        );
+      }
+      const endValue = automationValueAt(sorted, Math.min(windowEndSec, 3600), fallback);
+      if (windowEndSec < 3600) {
+        audioParam.linearRampToValueAtTime(
+          convert(endValue),
+          ctxStartTime + Math.max(0, windowEndSec - playheadSec),
+        );
+      }
+    }
+  }
+
   private scheduleClipPlayback(
     ctx: BaseAudioContext,
     track: Track,
@@ -942,6 +989,7 @@ class StudioAudioEngine {
     windowEndSec: number,
     collect?: ActiveSource[],
   ): void {
+    if (clip.muted) return;
     const clipStart = clip.startTime;
     const clipEnd = clip.startTime + clip.duration;
     if (clipEnd <= playheadSec || clipStart >= windowEndSec) return;
@@ -1054,6 +1102,7 @@ class StudioAudioEngine {
     for (const track of project.tracks) {
       const nodes = this.trackNodes.get(track.id);
       if (!nodes) continue;
+      this.scheduleAutomation(ctx, nodes, track, fromSec, ctxTime, windowEnd);
       for (const clip of track.clips) {
         this.scheduleClipPlayback(
           ctx,
@@ -1208,6 +1257,31 @@ class StudioAudioEngine {
     g.connect(ctx.destination);
     osc.start(t);
     osc.stop(t + 0.05);
+  }
+
+  /** Play a count-in (default 1 bar) and resolve when it finishes. */
+  public async playCountIn(bpm: number, timeSig = 4, bars = 1): Promise<void> {
+    const ctx = await this.resume();
+    const beatSec = 60 / Math.max(40, bpm);
+    const beats = Math.max(1, Math.round(timeSig)) * Math.max(1, bars);
+    const start = ctx.currentTime + 0.05;
+    for (let i = 0; i < beats; i++) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const downbeat = i % Math.max(1, Math.round(timeSig)) === 0;
+      osc.type = "triangle";
+      osc.frequency.value = downbeat ? 1320 : 880;
+      const t = start + i * beatSec;
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(downbeat ? 0.18 : 0.11, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.05);
+    }
+    const totalMs = (beats * beatSec + 0.05) * 1000;
+    await new Promise((resolve) => window.setTimeout(resolve, totalMs));
   }
 
   public hotSwapTrackAudio(track: Track): void {
@@ -1601,6 +1675,7 @@ class StudioAudioEngine {
     for (const track of exportProject.tracks) {
       const nodes = built.tracks.get(track.id);
       if (!nodes) continue;
+      this.scheduleAutomation(offline, nodes, track, startSec, 0, endSec);
       for (const clip of track.clips) {
         this.scheduleClipPlayback(
           offline,

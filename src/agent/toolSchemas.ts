@@ -54,6 +54,7 @@ const pitchPatchSchema = nonEmptyPatch(
     vibratoCut: finite.min(-0.5).max(1).describe("1=flat, 0=natural, -0.5=exaggerated"),
     formantShift: finite.min(-12).max(12).describe("semitones"),
     preserveConsonants: z.boolean(),
+    flexTune: finite.min(0).max(1).describe("Notes already close to target corrected less"),
   })
   .partial());
 
@@ -137,6 +138,7 @@ const masterPatchSchema = nonEmptyPatch(
     glueRatio: finite.min(1.5).max(6),
     limiterEnabled: z.boolean(),
     limiterCeilingDb: finite.min(-3).max(0),
+    targetLufs: finite.min(-30).max(-4).nullable().describe("Export loudness normalization target; null disables"),
   })
   .partial());
 
@@ -209,6 +211,9 @@ export const TOOL_SCHEMAS = {
       formantOverride: finite.min(-12).max(12).nullable().optional(),
       gainDb: finite.min(-24).max(12).optional().describe("Set per-note gain"),
       gainDbDelta: finite.min(-24).max(24).optional(),
+      timingShiftSec: finite.min(-0.5).max(0.5).optional().describe("Note timing shift in seconds"),
+      timingStretch: finite.min(0.5).max(2).optional().describe("Note duration multiplier"),
+      sibilantGainDb: finite.min(-40).max(12).optional().describe("Gain for sibilant/consonant material near the note"),
       reset: z
         .boolean()
         .optional()
@@ -229,6 +234,9 @@ export const TOOL_SCHEMAS = {
         v.formantOverride !== undefined ||
         v.gainDb !== undefined ||
         v.gainDbDelta !== undefined ||
+        v.timingShiftSec !== undefined ||
+        v.timingStretch !== undefined ||
+        v.sibilantGainDb !== undefined ||
         v.reset === true ||
         v.splitAtTime !== undefined,
       { message: "edit_notes needs at least one edit operation" },
@@ -248,6 +256,9 @@ export const TOOL_SCHEMAS = {
           v.formantOverride === undefined &&
           v.gainDb === undefined &&
           v.gainDbDelta === undefined &&
+          v.timingShiftSec === undefined &&
+          v.timingStretch === undefined &&
+          v.sibilantGainDb === undefined &&
           v.reset !== true),
       { message: "splitAtTime is exclusive with other edits; split first, then edit" },
     ),
@@ -401,6 +412,81 @@ export const TOOL_SCHEMAS = {
     }),
   undo: z.strictObject({}),
   redo: z.strictObject({}),
+  align_to_guide: z.strictObject({
+    trackId: id,
+    clipId: id.optional(),
+    guideTrackId: id.describe("Track whose note onsets are the timing guide"),
+    strength: finite.min(0).max(1).optional().describe("Default 1"),
+    alignEnds: z.boolean().optional().describe("Also stretch note durations toward guide ends"),
+  }),
+  set_cleanup: z.strictObject({
+    trackId: id,
+    patch: nonEmptyPatch(
+      z.strictObject({
+        enabled: z.boolean(),
+        gateThresholdDb: finite.min(-80).max(-20),
+        breathReduction: finite.min(0).max(1),
+        noiseReduction: finite.min(0).max(1),
+        silenceGate: z.boolean(),
+      }).partial(),
+    ),
+  }),
+  set_automation: z
+    .strictObject({
+      trackId: id,
+      param: z.enum(["volumeDb", "pan", "sendReverb", "sendDelay"]),
+      points: z
+        .array(z.strictObject({ time: finite.min(0), value: finite }))
+        .max(500)
+        .optional()
+        .describe("Replace the whole lane with these points"),
+      addPoint: z.strictObject({ time: finite.min(0), value: finite }).optional(),
+      clear: z.boolean().optional(),
+    })
+    .refine((v) => v.points !== undefined || v.addPoint !== undefined || v.clear === true, {
+      message: "Pass points, addPoint, or clear=true",
+    }),
+  create_harmony_voices: z.strictObject({
+    sourceTrackId: id,
+    preset: z
+      .enum(["upper", "lower", "sandwich", "full", "octave", "chorus2", "chorus4", "chorus6", "chorus8"])
+      .describe("Voice set; chorusN multiplies near-unison voices"),
+    chord: z
+      .string()
+      .min(1)
+      .max(12)
+      .optional()
+      .describe('Chord name like "C", "Am", "F#m7" — harmony targets snap to chord tones'),
+  }),
+  split_clip: z.strictObject({
+    trackId: id,
+    clipId: id,
+    timeSec: finite.min(0).describe("Timeline position to split at"),
+  }),
+  set_clip_fades: z.strictObject({
+    trackId: id,
+    clipId: id,
+    fadeInSec: finite.min(0).max(10).optional(),
+    fadeOutSec: finite.min(0).max(10).optional(),
+    crossfadeNextSec: finite.min(0).max(2).optional().describe("Crossfade into the next clip"),
+  }),
+  select_take: z.strictObject({
+    trackId: id,
+    clipId: id.describe("Take clip to make active; other takes in its group are muted"),
+  }),
+  measure_loudness: z.strictObject({
+    trackId: id.optional().describe("Measure one track solo; default whole mix"),
+  }),
+  apply_mastering: z.strictObject({
+    profile: z
+      .enum(["streaming", "loud", "natural"])
+      .optional()
+      .describe("Target profile (default loud = -8.5 LUFS)"),
+    strength: finite.min(0).max(1).optional(),
+  }),
+  export_midi_notes: z.strictObject({
+    trackId: id,
+  }),
   delete_track: z.strictObject({
     trackId: id,
     confirm: z.literal(true).describe("Must be true; deletion is undoable in the UI"),
@@ -433,6 +519,13 @@ export const BATCHABLE_TOOLS = [
   "detect_key",
   "stretch_clip_to_tempo",
   "apply_reference_notes",
+  "align_to_guide",
+  "set_cleanup",
+  "set_automation",
+  "create_harmony_voices",
+  "split_clip",
+  "set_clip_fades",
+  "select_take",
   "delete_track",
   "delete_clip",
 ] as const;
@@ -457,6 +550,13 @@ const batchOperationSchema = z.discriminatedUnion("tool", [
   batchOp("detect_key"),
   batchOp("stretch_clip_to_tempo"),
   batchOp("apply_reference_notes"),
+  batchOp("align_to_guide"),
+  batchOp("set_cleanup"),
+  batchOp("set_automation"),
+  batchOp("create_harmony_voices"),
+  batchOp("split_clip"),
+  batchOp("set_clip_fades"),
+  batchOp("select_take"),
   batchOp("delete_track"),
   batchOp("delete_clip"),
 ]);
@@ -662,6 +762,74 @@ export const TOOL_DEFS: ToolDef[] = [
     description:
       "Apply up to 50 project mutations (edit_notes, set_*, apply_preset, harmony/add/delete, auto_mix, detect_key, stretch, reference notes) atomically: all are validated against a draft first, and if any operation fails nothing is applied. The whole batch is a single undo step. Prefer this for multi-step corrections.",
     annotations: write,
+  },
+  {
+    name: "align_to_guide",
+    title: "Align timing to guide track",
+    description:
+      "VocAlign-style timing alignment: shift each note onset of a clip toward the nearest note onset of a guide track (strength 0..1, optional end alignment stretching durations). Reports matched count and mean/max shift. One undo step, reprocesses audio.",
+    annotations: write,
+  },
+  {
+    name: "set_cleanup",
+    title: "Vocal cleanup settings",
+    description:
+      "Patch per-track cleanup: expander/gate threshold, breath reduction, stationary noise reduction, silence gate. Applied offline in the processing chain; reprocesses audio.",
+    annotations: writeIdempotent,
+  },
+  {
+    name: "set_automation",
+    title: "Track automation",
+    description:
+      "Set volumeDb/pan/sendReverb/sendDelay automation lanes: replace a lane with points [{time,value}], add one point, or clear. Reflected in playback and export.",
+    annotations: writeIdempotent,
+  },
+  {
+    name: "create_harmony_voices",
+    title: "Create harmony voices",
+    description:
+      "Generate multiple harmony tracks at once: upper/lower/sandwich/full/octave voice sets or chorus2/4/6/8 near-unison multiplication with detune/delay/formant humanization. Optional chord name (e.g. Am, F#m7) snaps targets to chord tones instead of the scale. Returns new track ids.",
+    annotations: write,
+  },
+  {
+    name: "split_clip",
+    title: "Split clip",
+    description: "Split a clip at a timeline position with short edge fades. One undo step.",
+    annotations: write,
+  },
+  {
+    name: "set_clip_fades",
+    title: "Clip fades / crossfade",
+    description: "Set clip fade-in/out seconds and/or crossfade into the next clip on the track.",
+    annotations: writeIdempotent,
+  },
+  {
+    name: "select_take",
+    title: "Select comping take",
+    description:
+      "Comping: make one take clip active and mute the other takes in its take group (loop/punch recording creates these groups).",
+    annotations: writeIdempotent,
+  },
+  {
+    name: "measure_loudness",
+    title: "Measure loudness",
+    description:
+      "Render the mix (or one track solo) offline and report integrated LUFS (BS.1770 gated), true-peak dB and sample-peak dB. Read-only.",
+    annotations: read,
+  },
+  {
+    name: "apply_mastering",
+    title: "AI mastering profile",
+    description:
+      "Analyze the rendered mix and apply master EQ/glue/volume toward a target profile: streaming (-14 LUFS), loud (-8.5 LUFS, default), natural (-16 LUFS). Sets the export loudness target too. One undo step.",
+    annotations: write,
+  },
+  {
+    name: "export_midi_notes",
+    title: "Export notes as MIDI data",
+    description:
+      "Return the track's notes as MIDI note data [{startSec,endSec,midi,velocity}] (audio-to-MIDI). The human can also download a .mid file from the UI menu.",
+    annotations: read,
   },
   {
     name: "delete_track",
